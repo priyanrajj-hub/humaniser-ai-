@@ -90,6 +90,75 @@ export function restorePlaceholders(
   return restored;
 }
 
+const PLURAL_TO_SINGULAR = new Map<string, string>([
+  ["checks", "check"],
+  ["steps", "step"],
+  ["items", "item"],
+  ["days", "day"],
+  ["times", "time"],
+  ["records", "record"],
+  ["swaps", "swap"],
+  ["comparisons", "comparison"],
+  ["elements", "element"],
+  ["numbers", "number"],
+  ["entries", "entry"],
+  ["bytes", "byte"],
+  ["words", "word"],
+  ["characters", "character"],
+  ["lines", "line"],
+  ["rows", "row"],
+  ["columns", "column"],
+  ["seconds", "second"],
+  ["minutes", "minute"],
+  ["hours", "hour"],
+  ["operations", "operation"],
+  ["iterations", "iteration"],
+  ["queries", "query"],
+  ["nodes", "node"],
+  ["values", "value"],
+  ["positions", "position"],
+  ["slots", "slot"],
+  ["buckets", "bucket"],
+  ["pointers", "pointer"],
+  ["variables", "variable"],
+  ["arrays", "array"],
+]);
+
+const COUNT_CONTEXT_BEFORE_ONE_RE =
+  /\b(?:takes?|took|needs?|needed|requires?|required|uses?|used|gives?|gave|leaves?|left|holds?|held|keeps?|kept|has|had|in|with|after|just|only|about|around|at|of|for|by|within|under|over|plus|minus|nearly|roughly|exactly|almost|merely|spending|spent|doing|did|does|making|made|total(?:s|ed)?|performs?|performed|runs?|ran|lasts?|lasted|spans?|spanned|costs?|cost|saves?|saved|adds?|added|drops?|dropped)\s+$/i;
+
+const PLURAL_UNIT_RE = new RegExp(
+  `(?<![\\d./-])1(\\s+)(${[...PLURAL_TO_SINGULAR.keys()].join("|")})\\b`,
+  "gi",
+);
+
+/**
+ * Fixes singular/plural mismatches around a restored literal "1" placeholder
+ * (e.g. "takes 1 checks" -> "takes 1 check") caused by pivoting through
+ * languages without grammatical plural inflection such as Japanese.
+ * Guarded by a preceding count-context word so labels like "Task 1 checks..." stay untouched.
+ */
+export function fixSingularCountAgreement(
+  text: string,
+  entries: PlaceholderEntry[],
+): string {
+  const hasLiteralOne = entries.some(
+    (e) => e.kind === "number" && e.original.trim() === "1",
+  );
+  if (!hasLiteralOne) return text;
+
+  return text.replace(PLURAL_UNIT_RE, (full, ws: string, noun: string, offset: number) => {
+    const before = text.slice(Math.max(0, offset - 24), offset);
+    if (!COUNT_CONTEXT_BEFORE_ONE_RE.test(before)) return full;
+    const singular = PLURAL_TO_SINGULAR.get(noun.toLowerCase());
+    if (!singular) return full;
+    const cased = noun[0] === noun[0].toUpperCase()
+      ? singular[0].toUpperCase() + singular.slice(1)
+      : singular;
+    return `1${ws}${cased}`;
+  });
+}
+
 export function validateAndRestorePlaceholders(
   text: string,
   entries: PlaceholderEntry[],

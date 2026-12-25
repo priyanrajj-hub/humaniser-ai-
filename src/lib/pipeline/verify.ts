@@ -5,7 +5,10 @@ import type {
   PlaceholderEntry,
   PlaceholderValidationResult,
 } from "@/lib/types";
-import { validateAndRestorePlaceholders } from "@/lib/placeholders";
+import {
+  fixSingularCountAgreement,
+  validateAndRestorePlaceholders,
+} from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
 import {
   computeStyleMetrics,
@@ -43,27 +46,30 @@ export async function verifyChunkRewrite(params: {
   for (const unit of params.lockedUnits) {
     const candidateRaw = rewrittenByKey.get(unit.key) ?? "";
     const ph = validateAndRestorePlaceholders(candidateRaw, unit.entries, params.prefix);
-    placeholderChecks.push({ key: unit.key, result: ph });
+    const repairedText = fixSingularCountAgreement(ph.restoredText, unit.entries);
+    const checkedPh: PlaceholderValidationResult =
+      repairedText === ph.restoredText ? ph : { ...ph, restoredText: repairedText };
+    placeholderChecks.push({ key: unit.key, result: checkedPh });
 
-    if (!ph.ok) {
-      if (ph.missing.length > 0) {
+    if (!checkedPh.ok) {
+      if (checkedPh.missing.length > 0) {
         failureReasons.push(
-          `Unit ${unit.key} dropped placeholder(s): ${ph.missing.join(", ")}.`,
+          `Unit ${unit.key} dropped placeholder(s): ${checkedPh.missing.join(", ")}.`,
         );
       }
-      if (ph.duplicated.length > 0) {
+      if (checkedPh.duplicated.length > 0) {
         failureReasons.push(
-          `Unit ${unit.key} duplicated placeholder(s): ${ph.duplicated.join(", ")}.`,
+          `Unit ${unit.key} duplicated placeholder(s): ${checkedPh.duplicated.join(", ")}.`,
         );
       }
-      if (ph.unknownTokens.length > 0) {
+      if (checkedPh.unknownTokens.length > 0) {
         failureReasons.push(
-          `Unit ${unit.key} invented or corrupted placeholder(s): ${ph.unknownTokens.join(", ")}.`,
+          `Unit ${unit.key} invented or corrupted placeholder(s): ${checkedPh.unknownTokens.join(", ")}.`,
         );
       }
     }
 
-    const hygiene = checkTextHygiene(ph.restoredText, unit.originalText);
+    const hygiene = checkTextHygiene(checkedPh.restoredText, unit.originalText);
     hygieneChecks.push({ key: unit.key, result: hygiene });
     if (!hygiene.ok) {
       for (const issue of hygiene.issues) {
@@ -74,7 +80,7 @@ export async function verifyChunkRewrite(params: {
     restoredPairs.push({
       key: unit.key,
       original: unit.originalText,
-      rewritten: ph.restoredText,
+      rewritten: checkedPh.restoredText,
     });
   }
 
@@ -95,6 +101,21 @@ export async function verifyChunkRewrite(params: {
     if (templates.length >= 2) {
       styleRetryReasons.push(
         `Break repeated template openers (${templates.slice(0, 3).join("; ")}). Vary sentence openings naturally.`,
+      );
+    }
+    const heavyRepeat = metrics.repeatedOpenings.find((o) => o.count >= 4);
+    if (metrics.sentenceCount >= 5 && heavyRepeat) {
+      styleRetryReasons.push(
+        `Break repeated sentence opener "${heavyRepeat.word}" (used ${heavyRepeat.count} times) by reordering clauses or merging short neighboring lines.`,
+      );
+    }
+    if (
+      /,\s+(?:resulting in|requiring|making|ensuring|allowing|enabling|demonstrating|highlighting|underscoring|proving|yielding|incurring|indicating|reflecting|providing|giving)\b/i.test(
+        combinedRewritten,
+      )
+    ) {
+      styleRetryReasons.push(
+        `Replace trailing ", -ing" participle tails (like ", resulting in..." or ", requiring...") with a separate short sentence or a "so/which/and" clause.`,
       );
     }
   }

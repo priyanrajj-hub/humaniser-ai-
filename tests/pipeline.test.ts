@@ -343,4 +343,87 @@ describe("rewrite and verification pipeline", () => {
     expect(blocks[0].rewrittenText).toContain("8");
     expect(blocks[0].rewrittenText).toContain("O(log n)");
   });
+
+  it("fixes singular count agreement after restoring literal 1 without touching label phrases", async () => {
+    const source = "Binary search takes 1 check and linear search takes 8 checks. Task 1 checks the sorted array.";
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "singular.txt");
+
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ userPrompt }) {
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        return payload.units.map((u) => ({
+          key: u.key,
+          text: u.text.replace(/\bcheck\b/, "checks"),
+        }));
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(blocks[0].rewrittenText).toContain("takes 1 check");
+    expect(blocks[0].rewrittenText).toContain("takes 8 checks");
+    expect(blocks[0].rewrittenText).toContain("Task 1 checks the sorted array.");
+  });
+
+  it("retries once on trailing participle tails or 4+ repeated sentence openings", async () => {
+    const source = [
+      "For A, run step one. For B, run step two. For C, run step three. For D, run step four. It finishes fast, resulting in less wait time.",
+    ].join("\n\n");
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "style-retry.txt");
+
+    let rewriteCalls = 0;
+    const seenFeedback: string[] = [];
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ userPrompt, expectedKeys }) {
+        rewriteCalls += 1;
+        if (rewriteCalls === 2) seenFeedback.push(userPrompt);
+        if (rewriteCalls === 1) {
+          return [{ key: expectedKeys[0], text: source }];
+        }
+        return [
+          {
+            key: expectedKeys[0],
+            text: "Start with A for step one, then handle B and C. D runs last. That keeps wait time short.",
+          },
+        ];
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(rewriteCalls).toBe(2);
+    expect(seenFeedback[0]).toMatch(/repeated sentence opener "for"/i);
+    expect(seenFeedback[0]).toMatch(/participle tails/i);
+    expect(summary.retriedChunks).toBe(1);
+    expect(blocks[0].rewrittenText).not.toMatch(/resulting in/i);
+  });
 });

@@ -3,9 +3,9 @@ import { describeWritingSample } from "@/lib/style/metrics";
 
 const TONE_GUIDES: Record<Tone, string> = {
   academic:
-    "Academic tone (plain, clear student/researcher writing): active verbs, normal technical words (total, average, search, array, sort, shift, count), zero stiff corporate buzzwords and zero unnatural thesaurus swaps.",
+    "Academic tone (grounded, plain student/lab-report voice): direct everyday verbs (use, need, keep, take, give, check, sort, shift, count, hit, beat), normal technical terms, zero formal textbook connectors ('Therefore,', 'Alternatively,', 'Thus,', 'Hence,', 'Subsequently,'), zero stiff words ('subsequent', 'additional', 'worthwhile', 'exceeded', 'remained'), zero em-dashes, and zero unnatural thesaurus swaps. Light contractions (it's, doesn't, that's) are fine when they read naturally.",
   professional:
-    "Professional tone: crisp, direct business/technical writing. Concrete verbs, uncluttered clauses, natural contractions where they fit cleanly, zero corporate buzzwords.",
+    "Professional tone: crisp, direct business/technical writing. Concrete verbs, uncluttered clauses, natural contractions where they fit cleanly, zero corporate buzzwords or em-dashes.",
   casual:
     "Casual tone: plain, conversational everyday prose. Natural contractions, direct cause-and-effect, relaxed rhythm without forced slang.",
 };
@@ -16,8 +16,14 @@ export const BANNED_CLICHE_LIST = [
   "additionally",
   "consequently",
   "subsequently",
+  "subsequent",
   "nonetheless",
   "nevertheless",
+  "therefore",
+  "alternatively",
+  "thus",
+  "hence",
+  "in addition",
   "in conclusion",
   "in summary",
   "to summarize",
@@ -61,6 +67,7 @@ export const BANNED_CLICHE_LIST = [
   "incurs",
   "incurring",
   "proving",
+  "resulting in",
 ];
 
 export function buildRewriteSystemPrompt(tone: Tone, writingSample?: string): string {
@@ -89,9 +96,9 @@ export function buildRewriteSystemPrompt(tone: Tone, writingSample?: string): st
     "NATURALNESS & ANTI-AWKWARDNESS RULES:",
     "6. Prefer plain active voice over awkward passive inversions. NEVER turn a normal sentence into robotic thesaurus-speak (for example, do NOT turn 'total sales' into 'combined weekly figure', 'average sales' into 'mean daily amount', 'reverse order' into 'backward interests the manager', or 'memory cost' into 'memory overhead of the swap process').",
     "7. When a unit is a short heading, label, instruction, or test-case fragment (e.g. 'Normal week with seven days', 'Write a C program to read N IDs'), keep it crisp and idiomatic—do NOT bloat or awkwardly reword it.",
-    "8. Vary sentence length and openings naturally inside multi-sentence paragraphs: pair short direct sentences (5–9 words) with fuller explanatory ones (18–28 words). Avoid repeating the exact same opening word ('The', 'This', 'For', 'Task') across consecutive sentences.",
+    "8. Actually rework every multi-sentence paragraph — do NOT return source sentences mostly unchanged. Vary sentence length and openings naturally: pair short direct sentences (4–9 words) with fuller explanatory ones (18–28 words) connected by 'because', 'so', 'when', 'while', or 'if'. Never start 3+ sentences in a row with the same word ('The', 'This', 'For', 'Task') — reorder clauses or merge short neighboring comparisons.",
     "9. Break repetitive template lead-ins like 'Task 1 covers...', 'Task 2 checks...', 'Task 3 looks at...'. Weave the task reference naturally into the sentence when helpful.",
-    "10. Cut dangling participle tails (', making...', ', incurring...', ', proving...', ', yielding...'), forced triplets, filler, and repetitive wrap-up sentences.",
+    "10. Avoid em-dashes (—) and cut dangling participle tails (', making...', ', resulting in...', ', requiring...', ', incurring...', ', proving...', ', yielding...'), forced triplets, filler, and repetitive wrap-up sentences.",
     `11. Replace banned AI-favored transitions and buzzwords with plain words (utilize→use, comprehensive→full/thorough, robust→reliable/solid, additionally/furthermore/moreover→drop or 'also'): ${BANNED_CLICHE_LIST.join(", ")}.`,
     `12. ${TONE_GUIDES[tone]}`,
     sampleBlock,
@@ -176,11 +183,12 @@ export function buildPivotToEnglishSystemPrompt(tone: Tone, writingSample?: stri
     "5. Zero typos, zero broken grammar, zero hidden/invisible Unicode characters, zero lookalike letters.",
     "",
     "NATURAL ENGLISH RULES:",
-    "6. Write in clean, direct active voice—never awkward passive inversions or stiff textbook phrasing.",
-    "7. Vary sentence lengths naturally (pair short direct lines with fuller connected sentences using 'because', 'when', 'while', 'so', or 'if'). Avoid repeating the same sentence opener ('The', 'For', 'Task') back to back.",
-    "8. Break repetitive 'Task N covers...' lead-ins by weaving task labels naturally into sentences where appropriate.",
-    `9. Avoid AI-favored transitions/buzzwords: ${BANNED_CLICHE_LIST.join(", ")}.`,
-    `10. ${TONE_GUIDES[tone]}`,
+    "6. Write as a clear, grounded person explaining the work out loud and lightly cleaning it up to submit. Use plain everyday verbs ('takes', 'needs', 'uses', 'keeps', 'gives', 'checks', 'beat', 'hit', 'costs') instead of stiff textbook verbs ('requires', 'must', 'maintains', 'exceeds', 'remains', 'utilizes'). No awkward passive inversions.",
+    "7. Vary sentence lengths strongly: mix short direct remarks (4–8 words) with fuller connected sentences (18–30 words) using 'because', 'when', 'while', 'so', or 'if'. Never start 3+ sentences with the same opener ('For', 'The', 'Task') — reorder clauses or pair comparisons together.",
+    "8. Do NOT use em-dashes (—). Do NOT use trailing ', -ing' participle clauses (', resulting in...', ', requiring...', ', making...', ', allowing...'). Split into two sentences or use 'so'/'and'/'which' instead.",
+    "9. Break repetitive 'Task N covers...' lead-ins by weaving task labels naturally into sentences where appropriate.",
+    `10. Avoid AI-favored transitions/buzzwords (including formal connectors like 'Therefore,', 'Alternatively,', 'Thus,', 'Hence,' and stiff adjectives like 'additional', 'subsequent', 'worthwhile'): ${BANNED_CLICHE_LIST.join(", ")}.`,
+    `11. ${TONE_GUIDES[tone]}`,
     sampleBlock,
     "",
     "OUTPUT FORMAT:",
