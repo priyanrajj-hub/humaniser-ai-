@@ -18,12 +18,15 @@ function cleanStr(s: string): string {
   return s.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").trim();
 }
 
-export async function parsePdfBuffer(buffer: Buffer): Promise<{
+export async function parsePdfBuffer(buffer: Uint8Array): Promise<{
   blocks: DocBlock[];
   pageCount: number;
   warnings: string[];
 }> {
-  const uint8 = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const uint8 =
+    buffer instanceof Uint8Array
+      ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+      : new Uint8Array(buffer);
   const { totalPages, items: pages } = await extractTextItems(uint8);
 
   const lines: TextLine[] = [];

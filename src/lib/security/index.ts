@@ -76,17 +76,17 @@ export function resetRateLimitsForTests(): void {
 }
 
 export function validateFileMagicBytes(
-  buffer: Buffer,
+  bytes: Uint8Array,
   format: "docx" | "pdf" | "txt" | "md",
 ): void {
   if (format === "docx") {
     // OOXML .docx must start with a ZIP local file header (PK\x03\x04)
     const isZip =
-      buffer.byteLength >= 4 &&
-      buffer[0] === 0x50 &&
-      buffer[1] === 0x4b &&
-      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) &&
-      (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08);
+      bytes.byteLength >= 4 &&
+      bytes[0] === 0x50 &&
+      bytes[1] === 0x4b &&
+      (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07) &&
+      (bytes[3] === 0x04 || bytes[3] === 0x06 || bytes[3] === 0x08);
     if (!isZip) {
       throw new Error("Invalid .docx file: missing OOXML/ZIP header signature.");
     }
@@ -95,7 +95,11 @@ export function validateFileMagicBytes(
 
   if (format === "pdf") {
     // Allow optional leading whitespace before %PDF-
-    const head = buffer.subarray(0, Math.min(1024, buffer.byteLength)).toString("latin1");
+    const headLen = Math.min(1024, bytes.byteLength);
+    let head = "";
+    for (let i = 0; i < headLen; i++) {
+      head += String.fromCharCode(bytes[i]);
+    }
     if (!head.includes("%PDF-")) {
       throw new Error("Invalid .pdf file: missing %PDF- header signature.");
     }
@@ -103,9 +107,9 @@ export function validateFileMagicBytes(
   }
 
   // .txt / .md: reject binary payloads containing NUL bytes
-  const sample = buffer.subarray(0, Math.min(8192, buffer.byteLength));
-  for (let i = 0; i < sample.byteLength; i++) {
-    if (sample[i] === 0x00) {
+  const sampleLen = Math.min(8192, bytes.byteLength);
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0x00) {
       throw new Error("Invalid text file: binary content detected.");
     }
   }

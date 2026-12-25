@@ -33,7 +33,7 @@ export async function parseDocument(
     throw new Error("The uploaded file is empty.");
   }
   if (buffer.byteLength > MAX_FILE_BYTES) {
-    throw new Error("File exceeds the 4 MB upload limit.");
+    throw new Error("File exceeds the 100 MB upload limit.");
   }
 
   const format = detectFormat(filename, mimeType);

@@ -8,7 +8,7 @@ There is no database. Uploaded documents and generated rewrites are processed in
 
 ## How the pipeline works
 
-1. **Parse (max 4 MB):** Extracts structured blocks (headings, paragraphs, ordered/unordered lists, tables, and fenced code blocks) using `mammoth` (`.docx`), `unpdf` (`.pdf`), or plain-text/Markdown parsing (`.txt`/`.md`). Code blocks and headings stay locked.
+1. **Parse (max 100 MB):** Extracts structured blocks (headings, paragraphs, ordered/unordered lists, tables, and fenced code blocks) directly in the browser using `mammoth` (`.docx`), `unpdf` (`.pdf`), or plain-text/Markdown parsing (`.txt`/`.md`)—so large files bypass Vercel's 4.5 MB serverless request payload cap and raw files/images never leave your device. Code blocks and headings stay locked.
 2. **Lock protected items:** Single-pass span-interval locking replaces code, equations/Big-O/array literals, URLs, emails, citations, quoted strings, dates, structured IDs/roll numbers, proper names, and numbers/currency/percentages with collision-free placeholders (`[[HDP_001]]`, ...).
 3. **Section-aware chunking:** Groups rewritable prose units by section into 300–500 word chunks and passes the previous chunk's trailing sentences as read-only continuity context.
 4. **Rewrite (Gemini API):** Calls Google's fast free-tier Flash-Lite model (`gemini-3.5-flash-lite` by default, with automatic fallback to `gemini-3.6-flash` and `gemini-3.8-flash`, configurable via `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS`) through a concurrency-limited server-side queue with exponential backoff and jitter on HTTP `429`/`503`/transient errors. Rewrites vary sentence length and openings, preserve exact variable names and technical terms, ban dangling participle tails and stock transitions, cut filler/forced triplets/repetitive summaries, match the selected tone (`academic`, `professional`, or `casual`) and optional writing sample cadence, and forbid typos, hidden characters, or lookalike letters.
@@ -35,7 +35,7 @@ All API keys remain strictly server-side in environment variables.
 ## Security hardening
 
 - Strict HTTP headers in `next.config.ts`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and `poweredByHeader: false`.
-- Upload validation: 4 MB limit enforced both on `Content-Length` and `File.size`, magic-byte checks (`PK` ZIP/OOXML for `.docx`, `%PDF-` for `.pdf`, NUL-byte rejection for `.txt`/`.md`), and a 15 MB expanded HTML cap against `.docx` ZIP bombs.
+- Upload validation: 100 MB client-side limit (parsed in browser so raw files bypass Vercel's 4.5 MB request body limit), magic-byte checks (`PK` ZIP/OOXML for `.docx`, `%PDF-` for `.pdf`, NUL-byte rejection for `.txt`/`.md`), and a 15 MB expanded HTML cap against `.docx` ZIP bombs.
 - Per-IP sliding-window rate limits on `/api/parse`, `/api/humanize`, `/api/regenerate`, and `/api/detect`.
 - Zod v4 schema bounds on all request payloads, download filename sanitization against path traversal/CRLF injection, and API-key/token redaction on upstream error messages.
 - `npm audit --omit=dev`: 0 vulnerabilities (upgraded `zod` and `node-html-parser`).

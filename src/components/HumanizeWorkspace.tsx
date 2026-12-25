@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { parseFileInBrowser } from "@/lib/parsing/client-parser";
 import { computeStyleMetrics } from "@/lib/style/metrics";
 import { exportBlocksToText } from "@/lib/export/text-export";
 import type {
@@ -100,14 +101,7 @@ export function HumanizeWorkspace() {
     setIsParsing(true);
     setHasCompleted(false);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/parse", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to parse file.");
-      }
-      const doc = data as ParsedDocument;
+      const doc = await parseFileInBrowser(file);
       setParsedDoc(doc);
       setBlocks(toInitialBlocks(doc));
     } catch (err) {
@@ -123,14 +117,7 @@ export function HumanizeWorkspace() {
     setHasCompleted(false);
     try {
       const file = new File([text], "pasted-document.md", { type: "text/markdown" });
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/parse", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to parse text.");
-      }
-      const doc = data as ParsedDocument;
+      const doc = await parseFileInBrowser(file);
       setParsedDoc(doc);
       setBlocks(toInitialBlocks(doc));
     } catch (err) {

@@ -42,38 +42,47 @@ function getCellText(cell: HTMLElement): string {
   return parts.join(" ").trim();
 }
 
+export const DOCX_STYLE_MAP = [
+  "p[style-name='Title'] => h1:fresh",
+  "p[style-name='Subtitle'] => h2:fresh",
+  "p[style-name='Heading 1'] => h1:fresh",
+  "p[style-name='Heading 2'] => h2:fresh",
+  "p[style-name='Heading 3'] => h3:fresh",
+  "p[style-name='Heading 4'] => h4:fresh",
+  "p[style-name='Heading 5'] => h5:fresh",
+  "p[style-name='Heading 6'] => h6:fresh",
+  "p[style-name='Code'] => pre:fresh",
+];
+
 export async function parseDocxBuffer(buffer: Buffer): Promise<{
   blocks: DocBlock[];
   warnings: string[];
 }> {
   const result = await mammoth.convertToHtml(
     { buffer },
-    {
-      styleMap: [
-        "p[style-name='Title'] => h1:fresh",
-        "p[style-name='Subtitle'] => h2:fresh",
-        "p[style-name='Heading 1'] => h1:fresh",
-        "p[style-name='Heading 2'] => h2:fresh",
-        "p[style-name='Heading 3'] => h3:fresh",
-        "p[style-name='Heading 4'] => h4:fresh",
-        "p[style-name='Heading 5'] => h5:fresh",
-        "p[style-name='Heading 6'] => h6:fresh",
-        "p[style-name='Code'] => pre:fresh",
-      ],
-    },
+    { styleMap: DOCX_STYLE_MAP },
   );
+  return parseDocxHtml(result.value, result.messages);
+}
 
-  const warnings = result.messages
+export function parseDocxHtml(
+  html: string,
+  messages: Array<{ type: string; message: string }> = [],
+): {
+  blocks: DocBlock[];
+  warnings: string[];
+} {
+  const warnings = messages
     .filter((m) => m.type === "warning")
     .map((m) => m.message)
     .slice(0, 10);
 
-  const MAX_EXPANDED_HTML_BYTES = 15 * 1024 * 1024;
-  if (Buffer.byteLength(result.value, "utf8") > MAX_EXPANDED_HTML_BYTES) {
+  const MAX_EXPANDED_HTML_CHARS = 15 * 1024 * 1024;
+  if (html.length > MAX_EXPANDED_HTML_CHARS) {
     throw new Error("Expanded .docx content exceeds safe processing limit (15 MB).");
   }
 
-  const root = parseHtml(result.value, { blockTextElements: { pre: true } });
+  const root = parseHtml(html, { blockTextElements: { pre: true } });
   const blocks: DocBlock[] = [];
   let sectionIndex = 0;
 

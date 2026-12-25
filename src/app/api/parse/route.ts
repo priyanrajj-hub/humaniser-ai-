@@ -22,10 +22,11 @@ export async function POST(req: Request) {
   const contentLengthHeader = req.headers.get("content-length");
   if (contentLengthHeader) {
     const len = Number.parseInt(contentLengthHeader, 10);
-    // Allow modest multipart envelope overhead above 4 MB
+    // Allow modest multipart envelope overhead above 100 MB (local/self-hosted API callers;
+    // the browser UI parses files client-side to avoid Vercel's 4.5 MB serverless body limit).
     if (Number.isFinite(len) && len > MAX_FILE_BYTES + 256 * 1024) {
       return NextResponse.json(
-        { error: "File exceeds the 4 MB upload limit." },
+        { error: "File exceeds the 100 MB upload limit." },
         { status: 413 },
       );
     }
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
     }
     if (file.size > MAX_FILE_BYTES) {
       return NextResponse.json(
-        { error: "File exceeds the 4 MB upload limit." },
+        { error: "File exceeds the 100 MB upload limit." },
         { status: 413 },
       );
     }

@@ -164,9 +164,9 @@ describe("document parsing", () => {
     expect(fullText).toContain("Duplicate IDs");
   });
 
-  it("rejects files over 4 MB and unsupported file extensions", async () => {
+  it("rejects files over 100 MB and unsupported file extensions", async () => {
     const oversized = Buffer.alloc(MAX_FILE_BYTES + 1, 0x41);
-    await expect(parseDocument(oversized, "huge.txt")).rejects.toThrow(/4 MB/i);
+    await expect(parseDocument(oversized, "huge.txt")).rejects.toThrow(/100 MB/i);
     await expect(parseDocument(Buffer.from("hi"), "archive.zip")).rejects.toThrow(
       /unsupported/i,
     );

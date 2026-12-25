@@ -76,7 +76,7 @@ export function UploadPanel({
     }
     if (file.size > MAX_FILE_BYTES) {
       setLocalError(
-        `File is ${formatBytes(file.size)}. Maximum allowed size is 4 MB.`,
+        `File is ${formatBytes(file.size)}. Maximum allowed size is 100 MB.`,
       );
       return;
     }
@@ -111,7 +111,7 @@ export function UploadPanel({
               1. Source document
             </h2>
             <p className="mt-0.5 text-sm text-ink-muted">
-              Nothing is stored on a server or database. Files are parsed in memory (max 4 MB).
+              Files are parsed directly in your browser (max 100 MB) and never stored on a server or database.
             </p>
           </div>
           {!parsedDoc && (
@@ -244,7 +244,7 @@ export function UploadPanel({
                 : "Drop a .docx, .pdf, .txt, or .md file here"}
             </p>
             <p className="mt-1 text-xs text-ink-subtle">
-              or click to browse · max 4 MB · keeps headings, lists, and tables
+              or click to browse · max 100 MB · keeps headings, lists, and tables
             </p>
           </div>
         )}
