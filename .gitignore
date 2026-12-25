@@ -13,9 +13,8 @@ next-env.d.ts
 coverage/
 
 # env files (never commit real API keys)
-.env
-.env.local
-.env*.local
+.env*
+!.env.example
 
 # misc
 .DS_Store
@@ -25,6 +24,3 @@ yarn-debug.log*
 yarn-error.log*
 .vercel
 *.tsbuildinfo
-
-.vercel
-.env*
