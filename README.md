@@ -8,17 +8,21 @@ There is no database. Uploaded documents and generated rewrites are processed in
 
 ## Before / After Proof (Real ZeroGPT Screenshots)
 
-### 1. Before — Original 25-page `.docx` (`86.3% AI GPT*`)
+<table>
+  <tr>
+    <th width="50%" align="center">1. Before — Original 25-page <code>.docx</code> (<code>86.3% AI GPT*</code>)</th>
+    <th width="50%" align="center">2. After — Humanized 25-page <code>.docx</code> (<code>31.9% AI GPT*</code> · Most Likely Human written)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/zerogpt-original-86ai.jpg" alt="Original 25-page docx uploaded to ZeroGPT scoring 86.3% AI GPT" width="100%" /></td>
+    <td align="center"><img src="docs/assets/zerogpt-original-31ai.jpg" alt="Humanized 25-page docx uploaded to ZeroGPT scoring 31.9% AI GPT" width="100%" /></td>
+  </tr>
+</table>
 
-![Original 25-page docx uploaded to ZeroGPT scoring 86.3% AI GPT](docs/assets/zerogpt-original-86ai.jpg)
-
-### 2. After — Humanized 25-page `.docx` (`31.9% AI GPT*` · Most Likely Human written)
-
-![Humanized 25-page docx uploaded to ZeroGPT scoring 31.9% AI GPT](docs/assets/zerogpt-original-31ai.jpg)
-
-### 3. Q1 Answer Prose Alone — Local `humanizer-12b` (`0% AI GPT*` · `0/347` words flagged · Your Text is Human written)
-
-![Q1 answer prose rewritten with local humanizer-12b scoring 0% AI GPT on ZeroGPT](docs/assets/zerogpt-after-0ai.png)
+<p align="center">
+  <strong>3. Q1 Answer Prose Alone — Local <code>humanizer-12b</code> (<code>0% AI GPT*</code> · <code>0/347</code> words flagged · Your Text is Human written)</strong><br /><br />
+  <img src="docs/assets/zerogpt-after-0ai.png" alt="Q1 answer prose rewritten with local humanizer-12b scoring 0% AI GPT on ZeroGPT" width="460" />
+</p>
 
 > All three screenshots are unmodified captures from `zerogpt.com` (Dec 25, 2026). Matching Q1 before capture (`100% AI`, `396/396` words flagged): [`zerogpt-before-100ai.png`](docs/assets/zerogpt-before-100ai.png).
 > - **Full 25-page `.docx` upload** (`15,000`-char ZeroGPT window, including untouched cover page, tables, and faculty prompts): dropped from `86.3% AI` (*"AI/GPT Generated"*) to `31.9% AI` (*"Most Likely Human written"*).
