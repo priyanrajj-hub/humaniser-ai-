@@ -274,7 +274,6 @@ export function evaluateStyleWarnings(metrics: StyleMetrics): string[] {
   const warnings: string[] = [];
   if (metrics.clicheHits.length > 0) {
     const list = metrics.clicheHits
-      .slice(0, 5)
       .map((c) => `"${c.phrase}"`)
       .join(", ");
     warnings.push(`Stock transition or AI-favored wording found: ${list}.`);

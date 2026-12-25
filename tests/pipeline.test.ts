@@ -284,4 +284,63 @@ describe("rewrite and verification pipeline", () => {
     expect(summary.retriedChunks).toBe(1);
     expect(blocks[2].rewrittenText).not.toMatch(/furthermore|comprehensive|utilizes|robust/i);
   });
+
+  it("deep_pivot mode translates EN -> JA -> EN via gemini-3.1-flash-lite and preserves placeholders", async () => {
+    const source = "Binary search checked patient ID 1105 across 8 records in O(log n) steps.";
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "pivot.txt");
+
+    const calls: { systemPrompt: string; preferredModel?: string; temperature?: number }[] = [];
+    const mockClient: HumanizeLLMClient = {
+      modelName: "gemini-3.5-flash-lite",
+      async rewriteUnits({ systemPrompt, userPrompt, preferredModel, temperature }) {
+        calls.push({ systemPrompt, preferredModel, temperature });
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        if (calls.length === 1) {
+          expect(systemPrompt).toMatch(/Japanese/i);
+          expect(temperature).toBe(0.3);
+          return payload.units.map((u) => ({
+            key: u.key,
+            // Simulate JA translation preserving placeholders verbatim
+            text: u.text.replace(
+              /^Binary search checked patient ID (.*) across (.*) records in (.*) steps\.$/,
+              "二分探索は $2 件の記録から患者ID $1 を $3 手順で確認しました。",
+            ),
+          }));
+        }
+        expect(preferredModel).toBe("gemini-3.1-flash-lite");
+        expect(temperature).toBe(0.8);
+        return payload.units.map((u) => {
+          const ph = u.text.match(/\[\[[^\]]+\]\]/g) ?? [];
+          return {
+            key: u.key,
+            text: `Using ${ph[2]}, binary search located patient ID ${ph[0]} inside ${ph[1]} records.`,
+          };
+        });
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      mode: "deep_pivot",
+      client: mockClient,
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(summary.okChunks).toBe(1);
+    expect(summary.flaggedChunks).toBe(0);
+    expect(blocks[0].rewrittenText).toContain("1105");
+    expect(blocks[0].rewrittenText).toContain("8");
+    expect(blocks[0].rewrittenText).toContain("O(log n)");
+  });
 });

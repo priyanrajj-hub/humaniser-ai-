@@ -141,6 +141,55 @@ export function buildRewriteUserPrompt(params: {
   return parts.join("\n");
 }
 
+export function buildPivotToJapanesePrompt(): string {
+  return [
+    "Translate each source unit accurately into natural Japanese.",
+    "STRICT RULES:",
+    "1. Preserve every placeholder token matching [[PREFIX_NNN]] (e.g. [[HDP_001]]) EXACTLY verbatim in ASCII, once each, inside the SAME unit key. Do NOT translate, modify, drop, or duplicate any placeholder.",
+    "2. Keep technical identifiers, variable names (e.g. low, high, mid, a[r], a[w]), and exact meanings intact.",
+    "3. Return the exact same list of unit keys in the exact same order.",
+    '4. Respond strictly with JSON matching: { "units": [ { "key": "...", "text": "..." } ] }.',
+  ].join("\n");
+}
+
+export function buildPivotToEnglishSystemPrompt(tone: Tone, writingSample?: string): string {
+  const sampleTrimmed = writingSample?.trim() ?? "";
+  const sampleBlock = sampleTrimmed
+    ? [
+        "",
+        "USER WRITING SAMPLE (match its sentence rhythm, word simplicity, and voice without copying its facts):",
+        `Measured cadence profile: ${describeWritingSample(sampleTrimmed)}`,
+        '"""',
+        sampleTrimmed.slice(0, 2000),
+        '"""',
+      ].join("\n")
+    : "";
+
+  return [
+    "Translate each Japanese unit into plain, natural, human-sounding English while preserving every fact accurately.",
+    "",
+    "STRICT FACTUAL, VARIABLE & PLACEHOLDER RULES:",
+    "1. Translate every fact, step, condition, and edge case accurately. Add NO extra opinions, commentary, or fluff (never add filler remarks like 'It is a mess' or 'Done.'). Drop nothing.",
+    "2. Keep every placeholder token matching [[PREFIX_NNN]] (e.g. [[HDP_001]]) EXACTLY verbatim, once each, inside the SAME unit key. Never drop, duplicate, rename, or invent placeholders.",
+    "3. Keep variable names and standard technical terms exact (low, high, mid, array, prefix sum, linear search, binary search, total, average). Do NOT use LaTeX $...$ math delimiters unless a placeholder holds one.",
+    "4. Return the exact same list of unit keys in the exact same order.",
+    "5. Zero typos, zero broken grammar, zero hidden/invisible Unicode characters, zero lookalike letters.",
+    "",
+    "NATURAL ENGLISH RULES:",
+    "6. Write in clean, direct active voice—never awkward passive inversions or stiff textbook phrasing.",
+    "7. Vary sentence lengths naturally (pair short direct lines with fuller connected sentences using 'because', 'when', 'while', 'so', or 'if'). Avoid repeating the same sentence opener ('The', 'For', 'Task') back to back.",
+    "8. Break repetitive 'Task N covers...' lead-ins by weaving task labels naturally into sentences where appropriate.",
+    `9. Avoid AI-favored transitions/buzzwords: ${BANNED_CLICHE_LIST.join(", ")}.`,
+    `10. ${TONE_GUIDES[tone]}`,
+    sampleBlock,
+    "",
+    "OUTPUT FORMAT:",
+    'Respond strictly with JSON matching: { "units": [ { "key": "...", "text": "..." } ] }.',
+  ]
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
+    .join("\n");
+}
+
 export function buildVerifySystemPrompt(): string {
   return [
     "You are a strict factual-equivalence verifier comparing original text units against rewritten text units.",

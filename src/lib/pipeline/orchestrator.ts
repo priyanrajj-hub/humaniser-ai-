@@ -4,6 +4,7 @@ import type {
   PipelineProgressEvent,
   PipelineSummary,
   ProcessedBlock,
+  RewriteMode,
   RewriteUnit,
   Tone,
 } from "@/lib/types";
@@ -103,6 +104,7 @@ export async function runChunkWithRetries(params: {
   client: HumanizeLLMClient;
   units: RewriteUnit[];
   tone: Tone;
+  mode?: RewriteMode;
   writingSample?: string;
   previousContext?: string;
   maxRetries?: number;
@@ -145,6 +147,7 @@ export async function runChunkWithRetries(params: {
       client: params.client,
       units: lockedUnits.map((u) => ({ key: u.key, protectedText: u.protectedText })),
       tone: params.tone,
+      mode: params.mode,
       writingSample: params.writingSample,
       previousContext: params.previousContext,
       retryFeedback,
@@ -213,6 +216,7 @@ export async function runChunkWithRetries(params: {
 export async function runHumanizePipeline(params: {
   blocks: DocBlock[];
   tone: Tone;
+  mode?: RewriteMode;
   writingSample?: string;
   client: HumanizeLLMClient;
   maxRetries?: number;
@@ -253,6 +257,7 @@ export async function runHumanizePipeline(params: {
       client: params.client,
       units: chunk.units,
       tone: params.tone,
+      mode: params.mode,
       writingSample: params.writingSample,
       previousContext: chunk.index === 0 ? "" : prevEnding || chunk.previousContext,
       maxRetries: params.maxRetries,
@@ -325,6 +330,7 @@ export async function runHumanizePipeline(params: {
 export async function regenerateSingleBlock(params: {
   block: ProcessedBlock;
   tone: Tone;
+  mode?: RewriteMode;
   writingSample?: string;
   previousContext?: string;
   client: HumanizeLLMClient;
@@ -343,6 +349,7 @@ export async function regenerateSingleBlock(params: {
     client: params.client,
     units: [unit],
     tone: params.tone,
+    mode: params.mode,
     writingSample: params.writingSample,
     previousContext: params.previousContext,
   });

@@ -10,7 +10,12 @@ import { RequestQueue, isRateLimitOrTransientError } from "./queue";
 // Defaulting to gemini-3.5-flash-lite keeps multi-chunk Vercel requests fast and responsive
 // on the free tier; override via GEMINI_MODEL (e.g., gemini-3.8-flash or gemini-3.6-flash).
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-export const DEFAULT_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
+export const DEFAULT_PIVOT_RETURN_MODEL = "gemini-3.1-flash-lite";
+export const DEFAULT_FALLBACK_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+];
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 
 export function getDefaultGeminiModel(): string {
@@ -319,17 +324,22 @@ export function createGeminiClient(options?: {
   return {
     modelName: keys.length > 0 ? model : openaiModel,
 
-    async rewriteUnits({ systemPrompt, userPrompt }): Promise<RewrittenUnit[]> {
+    async rewriteUnits({ systemPrompt, userPrompt, preferredModel, temperature }): Promise<RewrittenUnit[]> {
+      const targetModel = preferredModel ?? model;
+      const targetFallbacks =
+        preferredModel && preferredModel !== model
+          ? [model, ...fallbackModels.filter((m) => m !== preferredModel)]
+          : fallbackModels;
       const { text } = await generateWithFallback({
         clients,
         queue,
-        primaryModel: model,
-        fallbackModels,
+        primaryModel: targetModel,
+        fallbackModels: targetFallbacks,
         openaiApiKey,
         openaiModel,
         contents: userPrompt,
         systemInstruction: systemPrompt,
-        temperature: 0.75,
+        temperature: temperature ?? 0.75,
         responseJsonSchema: RewriteJsonSchema,
         timeoutMs,
       });

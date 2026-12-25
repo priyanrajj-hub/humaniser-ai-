@@ -2,6 +2,8 @@ export const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB (parsed in browser)
 
 export type Tone = "academic" | "professional" | "casual";
 
+export type RewriteMode = "standard" | "deep_pivot";
+
 export type BlockType = "heading" | "paragraph" | "list_item" | "table" | "code";
 
 export interface DocBlock {

@@ -12,6 +12,7 @@ import type {
   MeaningVerification,
   ParsedDocument,
   ProcessedBlock,
+  RewriteMode,
   Tone,
 } from "@/lib/types";
 import { DetectorPanel } from "./DetectorPanel";
@@ -62,6 +63,7 @@ export function HumanizeWorkspace() {
   const [parsedDoc, setParsedDoc] = useState<ParsedDocument | null>(null);
   const [blocks, setBlocks] = useState<ProcessedBlock[]>([]);
   const [tone, setTone] = useState<Tone>("academic");
+  const [mode, setMode] = useState<RewriteMode>("standard");
   const [paragraphsOnly, setParagraphsOnly] = useState(false);
   const [writingSample, setWritingSample] = useState("");
   const [isParsing, setIsParsing] = useState(false);
@@ -194,7 +196,10 @@ export function HumanizeWorkspace() {
       lockedPlaceholders: totalLocked,
       retries: 0,
       flagged: 0,
-      activeMessage: `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
+      activeMessage:
+        mode === "deep_pivot"
+          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in Deep Pivot mode (${status.geminiModel} → JA → gemini-3.1-flash-lite)...`
+          : `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
     });
 
     type ChunkApiResponse = {
@@ -291,6 +296,7 @@ export function HumanizeWorkspace() {
               body: JSON.stringify({
                 units: chunk.units,
                 tone,
+                mode,
                 writingSample,
                 previousContext: chunk.previousContext,
               }),
@@ -418,6 +424,7 @@ export function HumanizeWorkspace() {
         body: JSON.stringify({
           block,
           tone,
+          mode,
           writingSample,
           previousContext,
         }),
@@ -443,6 +450,8 @@ export function HumanizeWorkspace() {
         parsedDoc={parsedDoc}
         tone={tone}
         onToneChange={setTone}
+        mode={mode}
+        onModeChange={setMode}
         paragraphsOnly={paragraphsOnly}
         onParagraphsOnlyChange={setParagraphsOnly}
         writingSample={writingSample}

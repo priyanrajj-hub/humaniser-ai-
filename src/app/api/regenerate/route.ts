@@ -30,6 +30,7 @@ const RegenerateSchema = z.object({
     attempts: z.number().int().min(0).max(20),
   }),
   tone: z.enum(["academic", "professional", "casual"]).default("academic"),
+  mode: z.enum(["standard", "deep_pivot"]).default("standard"),
   writingSample: z.string().max(4_000).optional(),
   previousContext: z.string().max(1_000).optional(),
 });
@@ -64,6 +65,7 @@ export async function POST(req: Request) {
     const updated = await regenerateSingleBlock({
       block: parsed.block as ProcessedBlock,
       tone: parsed.tone,
+      mode: parsed.mode,
       writingSample: parsed.writingSample,
       previousContext: parsed.previousContext,
       client,

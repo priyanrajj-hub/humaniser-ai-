@@ -2,12 +2,14 @@
 
 import { useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
-import { MAX_FILE_BYTES, type ParsedDocument, type Tone } from "@/lib/types";
+import { MAX_FILE_BYTES, type ParsedDocument, type RewriteMode, type Tone } from "@/lib/types";
 
 interface UploadPanelProps {
   parsedDoc: ParsedDocument | null;
   tone: Tone;
   onToneChange: (tone: Tone) => void;
+  mode: RewriteMode;
+  onModeChange: (mode: RewriteMode) => void;
   paragraphsOnly: boolean;
   onParagraphsOnlyChange: (val: boolean) => void;
   writingSample: string;
@@ -51,10 +53,34 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function countPasteWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed
+    .split(/\s+/)
+    .filter((tok) => !/^(?:#{1,6}|[-*+]|>{1,}|---+|===+|\|+)$/.test(tok))
+    .length;
+}
+
+const MODE_OPTIONS: { value: RewriteMode; label: string; desc: string }[] = [
+  {
+    value: "standard",
+    label: "Standard",
+    desc: "Fast single-pass rewrite + meaning verification.",
+  },
+  {
+    value: "deep_pivot",
+    label: "Deep Pivot",
+    desc: "EN → JA → EN across two models (slower; breaks single-model phrasing).",
+  },
+];
+
 export function UploadPanel({
   parsedDoc,
   tone,
   onToneChange,
+  mode,
+  onModeChange,
   paragraphsOnly,
   onParagraphsOnlyChange,
   writingSample,
@@ -196,9 +222,7 @@ export function UploadPanel({
             />
             <div className="flex items-center justify-between">
               <span className="text-xs text-ink-subtle">
-                {pasteText.trim()
-                  ? `${pasteText.trim().split(/\s+/).length} words`
-                  : "0 words"}
+                {plural(countPasteWords(pasteText), "word")}
               </span>
               <button
                 type="button"
@@ -304,7 +328,34 @@ export function UploadPanel({
               );
             })}
           </div>
-          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+          <div className="mt-4">
+            <span className="block text-xs font-medium text-ink">Rewrite mode</span>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              {MODE_OPTIONS.map((opt) => {
+                const selected = mode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onModeChange(opt.value)}
+                    disabled={isRunning}
+                    aria-pressed={selected}
+                    className={`rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
+                      selected
+                        ? "border-accent bg-accent-soft"
+                        : "border-line bg-paper hover:border-line-strong"
+                    }`}
+                  >
+                    <span className="block text-xs font-medium text-ink">{opt.label}</span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
             <input
               id="paragraphs-only"
               name="paragraphs-only"
@@ -315,7 +366,7 @@ export function UploadPanel({
               className="mt-0.5 accent-accent"
             />
             <span>
-              <span className="font-medium text-ink">Keep lists &amp; tables locked</span> — rewrite prose paragraphs only so instructions, tasks, and test cases stay verbatim.
+              <span className="font-medium text-ink">Keep lists &amp; tables locked</span> — rewrite prose paragraphs only so instructions, tasks, and test cases stay verbatim (recommended for assignments/forms).
             </span>
           </label>
         </div>
@@ -339,7 +390,9 @@ export function UploadPanel({
           />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">
-              Model: {geminiModel}
+              {mode === "deep_pivot"
+                ? `Pipeline: ${geminiModel} → JA → gemini-3.1-flash-lite`
+                : `Model: ${geminiModel}`}
               {!geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
             </span>
             <button
