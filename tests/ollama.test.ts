@@ -10,6 +10,7 @@ import {
   normalizeLocalOllamaUrl,
   rewriteBlockWithOllama,
   rewriteChunkWithOllama,
+  scoreLocalCandidate,
   SMAUG_HUMANIZER_PROMPT,
   stripThinkingTags,
 } from "@/lib/llm/ollama-client";
@@ -164,5 +165,17 @@ describe("local Ollama connector", () => {
     expect(res2.usedSectionMode).toBe(false);
     expect(res2.restoredByKey["b-1"]).toBe("First lookup sees 1025.");
     expect(res2.restoredByKey["b-2"]).toBe("Second lookup sees 1300.");
+  });
+
+  it("penalizes choppy 2-bit fragments and excessive colons in scoreLocalCandidate", () => {
+    const src =
+      "The hospital stores sorted patient records so binary search can halve the remaining range on every comparison step. During emergencies staff need quick lookups across thousands of entries without scanning every row sequentially.";
+    const choppy =
+      "Hospital keeps records sorted. Binary halves range. Every step halves. Quick lookups work. Staff need speed. No full scan. Fast in ER.";
+    const cohesive =
+      "Because the hospital keeps IDs in sorted order, binary search cuts the search window in half on every step so ER staff reach the record quickly instead of walking through every row.";
+    const choppyScore = scoreLocalCandidate(src, choppy);
+    const cohesiveScore = scoreLocalCandidate(src, cohesive);
+    expect(cohesiveScore.score).toBeLessThan(choppyScore.score);
   });
 });

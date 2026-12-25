@@ -196,11 +196,11 @@ export function UploadPanel({
             </p>
           </div>
           {!parsedDoc && (
-            <div className="flex rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
+            <div className="flex shrink-0 rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setPasteMode(false)}
-                className={`rounded px-2.5 py-1 transition-colors ${
+                className={`whitespace-nowrap rounded px-2.5 py-1 transition-colors ${
                   !pasteMode
                     ? "bg-surface text-ink shadow-xs"
                     : "text-ink-muted hover:text-ink"
@@ -211,7 +211,7 @@ export function UploadPanel({
               <button
                 type="button"
                 onClick={() => setPasteMode(true)}
-                className={`rounded px-2.5 py-1 transition-colors ${
+                className={`whitespace-nowrap rounded px-2.5 py-1 transition-colors ${
                   pasteMode
                     ? "bg-surface text-ink shadow-xs"
                     : "text-ink-muted hover:text-ink"
@@ -232,7 +232,7 @@ export function UploadPanel({
               <div>
                 <p className="text-sm font-medium text-ink">{parsedDoc.filename}</p>
                 <p className="mt-1 text-xs text-ink-muted">
-                  {parsedDoc.wordCount.toLocaleString()} words · {parsedDoc.blocks.length} blocks
+                  {parsedDoc.wordCount.toLocaleString()} words · {plural(parsedDoc.blocks.length, "block")}
                   {parsedDoc.pageCount ? ` · ${plural(parsedDoc.pageCount, "page")}` : ""}
                   {headingCount > 0 ? ` · ${plural(headingCount, "heading")}` : ""}
                   {listCount > 0 ? ` · ${plural(listCount, "list item")}` : ""}
@@ -340,8 +340,8 @@ export function UploadPanel({
       </div>
 
       {/* Controls Card */}
-      <div className="grid gap-6 rounded-lg border border-line bg-surface p-6 md:grid-cols-2">
-        <div>
+      <div className="grid items-start gap-6 rounded-lg border border-line bg-surface p-6 md:grid-cols-2">
+        <div className="min-w-0">
           <h2 className="font-serif text-xl font-medium tracking-tight text-ink">
             2. Tone
           </h2>
@@ -471,25 +471,28 @@ export function UploadPanel({
                 <p className="text-[11px] leading-snug text-ink-subtle">
                   Auto-matches native prompts for <code className="font-mono">humanizer-12b</code>, <code className="font-mono">Smaug-Humanizer</code>, and <code className="font-mono">ai-text-humanizer</code> (RAIW). Runs whole sections together when paragraph counts match for best rhythm.
                 </p>
-                <details className="rounded border border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                <details className="min-w-0 rounded border border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
                   <summary className="cursor-pointer font-medium text-ink">
                     60-second local setup (any computer)
                   </summary>
-                  <div className="mt-2 space-y-1.5 font-mono text-[10px] leading-relaxed text-ink">
+                  <div className="mt-2 min-w-0 space-y-1.5 font-mono text-[10px] leading-relaxed text-ink">
                     <p className="font-sans text-[11px] text-ink-muted">
                       1. Install Ollama (<span className="underline">ollama.com</span>), then pull a free humanizer model:
                     </p>
-                    <code className="block overflow-x-auto rounded bg-paper px-2 py-1">
+                    <code className="block break-all rounded bg-paper px-2 py-1">
                       ollama run wiltodelta/ai-text-humanizer:4b
                     </code>
+                    <p className="font-sans text-[10px] text-ink-subtle">
+                      8 GB GPU options: <code className="break-all">wiltodelta/ai-text-humanizer:4b</code> (4.9 GiB, balanced), <code>humanizer-12b</code> IQ2_XS/IQ3_XXS (strongest on ZeroGPT), or <code className="break-all">abacusai/Smaug-Humanizer-Dial</code> IQ3_M (strongest open-weight rate on GPTZero 5.0b).
+                    </p>
                     <p className="font-sans text-[11px] text-ink-muted">
                       2. Allow this site to reach your local Ollama, then restart Ollama:
                     </p>
-                    <code className="block overflow-x-auto rounded bg-paper px-2 py-1">
+                    <code className="block break-all rounded bg-paper px-2 py-1">
                       setx OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;
                     </code>
-                    <p className="font-sans text-[10px] text-ink-subtle">
-                      macOS/Linux: <code>launchctl setenv OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;</code> or export before <code>ollama serve</code>.
+                    <p className="break-words font-sans text-[10px] text-ink-subtle">
+                      macOS/Linux: <code className="break-all">launchctl setenv OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;</code> or export before <code>ollama serve</code>.
                     </p>
                   </div>
                 </details>
@@ -507,76 +510,7 @@ export function UploadPanel({
           {engine === "cloud" && (
           <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Rewrite mode</span>
-            <p className="mt-1 text-[11px] leading-snug text-ink-subtle">
-              Tip: frontier cloud models rarely beat strict detectors on their own. Add a free Groq/OpenRouter key below or switch to Local Ollama (<code className="font-mono">humanizer-12b</code> / <code className="font-mono">Smaug</code> / <code className="font-mono">ai-text-humanizer</code>) for real distribution shift.
-            </p>
-            <details className="mt-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
-              <summary className="cursor-pointer font-medium text-ink">
-                Bring your own free key (optional · memory only)
-              </summary>
-              <div className="mt-2.5 space-y-2">
-                <div>
-                  <label htmlFor="byok-gemini" className="block text-[11px] font-medium text-ink">
-                    Gemini API key (free at aistudio.google.com)
-                  </label>
-                  <input
-                    id="byok-gemini"
-                    name="byok-gemini"
-                    type="password"
-                    autoComplete="off"
-                    value={byok.geminiKey}
-                    onChange={(e) => onByokChange({ ...byok, geminiKey: e.target.value })}
-                    disabled={isRunning}
-                    placeholder="Leave blank to use shared server key"
-                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="byok-compat-key" className="block text-[11px] font-medium text-ink">
-                    Cross-family / self-hosted key (Groq <code>gsk_</code>, OpenRouter <code>sk-or-</code>, Cerebras <code>csk-</code>)
-                  </label>
-                  <input
-                    id="byok-compat-key"
-                    name="byok-compat-key"
-                    type="password"
-                    autoComplete="off"
-                    value={byok.compatKey}
-                    onChange={(e) => onByokChange({ ...byok, compatKey: e.target.value })}
-                    disabled={isRunning}
-                    placeholder="Optional Stage-2 / custom OpenAI-compatible key"
-                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    id="byok-compat-url"
-                    name="byok-compat-url"
-                    type="url"
-                    autoComplete="off"
-                    value={byok.compatUrl}
-                    onChange={(e) => onByokChange({ ...byok, compatUrl: e.target.value })}
-                    disabled={isRunning}
-                    placeholder="Optional https://.../v1/chat/completions"
-                    className="w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
-                  />
-                  <input
-                    id="byok-compat-model"
-                    name="byok-compat-model"
-                    type="text"
-                    autoComplete="off"
-                    value={byok.compatModel}
-                    onChange={(e) => onByokChange({ ...byok, compatModel: e.target.value })}
-                    disabled={isRunning}
-                    placeholder="Model ID (if custom URL set)"
-                    className="w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
-                  />
-                </div>
-                <p className="text-[10px] text-ink-subtle">
-                  Keys stay strictly in browser tab memory (never saved to localStorage, cookies, or logs).
-                </p>
-              </div>
-            </details>
-            <div className="mt-1.5 grid grid-cols-3 gap-2">
+            <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {MODE_OPTIONS.map((opt) => {
                 const selected = mode === opt.value;
                 return (
@@ -600,6 +534,85 @@ export function UploadPanel({
                 );
               })}
             </div>
+            <p className="mt-2 text-[11px] leading-snug text-ink-subtle">
+              Tip: frontier cloud models rarely beat strict detectors on their own. Add a free Groq/OpenRouter key below or switch to Local Ollama (<code className="font-mono">humanizer-12b</code> / <code className="font-mono">Smaug</code> / <code className="font-mono">ai-text-humanizer</code>) for real distribution shift.
+            </p>
+            <details className="mt-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+              <summary className="cursor-pointer font-medium text-ink">
+                Bring your own free key (optional · memory only)
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <div>
+                  <label htmlFor="byok-gemini" className="block text-[11px] font-medium text-ink">
+                    Gemini API key (free at aistudio.google.com)
+                  </label>
+                  <input
+                    id="byok-gemini"
+                    name="byok-gemini"
+                    type="password"
+                    autoComplete="new-password"
+                    value={byok.geminiKey}
+                    onChange={(e) => onByokChange({ ...byok, geminiKey: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Optional (uses shared server key if blank)"
+                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="byok-compat-key" className="block text-[11px] font-medium text-ink">
+                    Cross-family / self-hosted key (Groq <code>gsk_</code>, OpenRouter <code>sk-or-</code>, Cerebras <code>csk-</code>)
+                  </label>
+                  <input
+                    id="byok-compat-key"
+                    name="byok-compat-key"
+                    type="password"
+                    autoComplete="new-password"
+                    value={byok.compatKey}
+                    onChange={(e) => onByokChange({ ...byok, compatKey: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Optional Groq / OpenRouter / Cerebras key"
+                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="byok-compat-url" className="block text-[10px] font-medium text-ink-muted">
+                      Custom HTTPS endpoint URL
+                    </label>
+                    <input
+                      id="byok-compat-url"
+                      name="byok-compat-url"
+                      type="url"
+                      autoComplete="off"
+                      value={byok.compatUrl}
+                      onChange={(e) => onByokChange({ ...byok, compatUrl: e.target.value })}
+                      disabled={isRunning}
+                      placeholder="https://.../v1/chat/completions"
+                      className="mt-0.5 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="byok-compat-model" className="block text-[10px] font-medium text-ink-muted">
+                      Custom model ID
+                    </label>
+                    <input
+                      id="byok-compat-model"
+                      name="byok-compat-model"
+                      type="text"
+                      autoComplete="off"
+                      value={byok.compatModel}
+                      onChange={(e) => onByokChange({ ...byok, compatModel: e.target.value })}
+                      disabled={isRunning}
+                      placeholder="e.g. llama-3.3-70b"
+                      className="mt-0.5 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-ink-subtle">
+                  Keys stay strictly in browser tab memory (never saved to localStorage, cookies, or logs).
+                </p>
+              </div>
+            </details>
           </div>
           )}
           <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
@@ -618,7 +631,7 @@ export function UploadPanel({
           </label>
         </div>
 
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <h2 className="font-serif text-xl font-medium tracking-tight text-ink">
             3. Writing sample <span className="text-sm font-sans font-normal text-ink-subtle">(optional)</span>
           </h2>
@@ -633,7 +646,7 @@ export function UploadPanel({
             disabled={isRunning}
             rows={6}
             placeholder="Example: We ran binary search on eight sorted IDs. It took three checks for the missing value instead of eight."
-            className="mt-3 flex-1 rounded-md border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none disabled:opacity-60"
+            className="mt-3 min-h-[156px] rounded-md border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none disabled:opacity-60"
           />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">

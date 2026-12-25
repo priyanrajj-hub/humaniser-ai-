@@ -14,10 +14,23 @@ export default function HomePage() {
               Rewrites documents into natural, varied prose without altering facts. Numbers, dates, names, quotes, citations, URLs, code, and equations are locked before rewriting and verified after.
             </p>
           </div>
-          <div className="font-mono text-[11px] uppercase tracking-wider text-ink-subtle">
-            Zero storage · Verified diffs
+          <div className="flex flex-col items-end gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-subtle">
+            <span>Max 100 MB · Zero storage · Verified diffs</span>
+            <span className="text-[10px] normal-case tracking-normal text-ink-muted">
+              Works instantly with shared key, free BYOK, or local Ollama
+            </span>
           </div>
         </div>
+        <details className="mt-4 rounded-md border border-line bg-surface px-4 py-2.5 text-xs text-ink-muted">
+          <summary className="cursor-pointer font-medium text-ink">
+            How to get the best result on any document
+          </summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 leading-relaxed">
+            <li>Upload a <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, or <code>.md</code> (up to 100 MB) — images, tables, signatures, numbers, and code stay locked and intact.</li>
+            <li>For quick cleanup, use <strong>Cloud API</strong> (free out of the box, or paste your own Gemini/Groq/OpenRouter key in memory). For deep open-weight rewriting, switch to <strong>Local Ollama</strong> (<code>humanizer-12b</code>, <code>Smaug-Humanizer</code>, or <code>ai-text-humanizer:4b</code>) with <strong>Best-of-K = 3</strong>.</li>
+            <li>Check the <strong>Free style audit</strong> rewrite-depth bands (target bigram overlap ≤ 25%, avg 16–22w, 0 em-dashes/curly quotes), edit inline if needed, and download your patched <code>.docx</code> or <code>.txt</code>.</li>
+          </ol>
+        </details>
       </header>
 
       <HumanizeWorkspace />

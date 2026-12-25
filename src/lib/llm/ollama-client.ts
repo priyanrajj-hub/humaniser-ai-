@@ -1,5 +1,5 @@
 import { lockPlaceholders, normalizeSmartPunctuation, stripInjectedEmDashes } from "@/lib/placeholders";
-import { computeBigramOverlap } from "@/lib/style/metrics";
+import { computeBigramOverlap, computeStyleMetrics } from "@/lib/style/metrics";
 import { checkTextHygiene } from "@/lib/style/hygiene";
 
 export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -105,6 +105,29 @@ export function stripThinkingTags(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
+export function scoreLocalCandidate(original: string, candidate: string): {
+  score: number;
+  overlap: number;
+} {
+  const overlap = computeBigramOverlap(original, candidate);
+  const srcMetrics = computeStyleMetrics(original);
+  const candMetrics = computeStyleMetrics(candidate);
+  let score = overlap;
+  // Penalize overly choppy fragments (e.g. 2-bit quant outputting ~9w avg sentences,
+  // which GPTZero 5.0b flags) when the source itself reads in normal sentences.
+  if (srcMetrics.sentenceCount >= 3 && srcMetrics.avgSentenceLength >= 12 && candMetrics.avgSentenceLength < 11) {
+    score += 0.12;
+  }
+  if (candMetrics.sentenceCount >= 4 && candMetrics.shortSentencePct > 40) {
+    score += 0.08;
+  }
+  // Penalize excessive colons or remaining AI-cliche transitions (GPTZero 5.0b signals).
+  const colonRatio = candMetrics.wordCount > 0 ? ((candidate.match(/:/g) ?? []).length * 100) / candMetrics.wordCount : 0;
+  if (colonRatio > 1.2) score += 0.05;
+  score += Math.min(0.1, candMetrics.clicheHits.length * 0.025);
+  return { score, overlap };
+}
+
 export function isDedicatedHumanizerModel(modelName: string): boolean {
   return detectHumanizerFamily(modelName) !== "general";
 }
@@ -204,7 +227,7 @@ export async function rewriteBlockWithOllama(params: {
   const maxAttempts = Math.max(2, desiredCandidates + 1);
   let lastText = params.text;
   let lastDropped: string[] = [];
-  let bestFaithful: { text: string; overlap: number } | null = null;
+  let bestFaithful: { text: string; overlap: number; score: number } | null = null;
   let faithfulCount = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -365,12 +388,12 @@ export async function rewriteBlockWithOllama(params: {
 
     if (dropped.length === 0) {
       faithfulCount += 1;
-      const overlap = computeBigramOverlap(params.text, cleaned);
-      if (!bestFaithful || overlap < bestFaithful.overlap) {
-        bestFaithful = { text: cleaned, overlap };
+      const { score, overlap } = scoreLocalCandidate(params.text, cleaned);
+      if (!bestFaithful || score < bestFaithful.score) {
+        bestFaithful = { text: cleaned, overlap, score };
       }
-      // If we collected enough faithful candidates (or already achieved very deep rewrite <= 0.15 overlap), return early.
-      if (faithfulCount >= desiredCandidates || overlap <= 0.15) {
+      // Return early only once we collected enough faithful samples OR achieved a deep, cohesive rewrite.
+      if (faithfulCount >= desiredCandidates || (overlap <= 0.15 && score <= 0.18)) {
         return {
           rewrittenText: bestFaithful.text,
           droppedLiterals: [],

@@ -17,15 +17,22 @@ interface StatCellProps {
 }
 
 function StatCell({ label, beforeVal, afterVal, hint }: StatCellProps) {
+  const unchanged = beforeVal === afterVal;
   return (
     <div className="rounded-md border border-line bg-paper px-3.5 py-3">
       <p className="text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
         {label}
       </p>
       <div className="mt-1 flex items-baseline gap-2 font-mono text-sm">
-        <span className="text-ink-subtle line-through">{beforeVal}</span>
-        <span className="text-ink-subtle">→</span>
-        <span className="font-semibold text-ink">{afterVal}</span>
+        {unchanged ? (
+          <span className="font-semibold text-ink">{afterVal}</span>
+        ) : (
+          <>
+            <span className="text-ink-subtle line-through">{beforeVal}</span>
+            <span className="text-ink-subtle">→</span>
+            <span className="font-semibold text-ink">{afterVal}</span>
+          </>
+        )}
       </div>
       <p className="mt-1 text-[11px] text-ink-muted">{hint}</p>
     </div>

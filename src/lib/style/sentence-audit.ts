@@ -189,15 +189,18 @@ export function runLocalStyleAudit(text: string): LocalStyleAudit {
     const wc = wordCounts[idx];
 
     for (const rule of PATTERN_RULES) {
-      const m = sentence.match(rule.re);
-      if (m) {
+      const globalRe = new RegExp(rule.re.source, `${rule.re.flags.replace(/g/g, "")}g`);
+      const matches = [...sentence.matchAll(globalRe)]
+        .map((m) => m[0].replace(/[.,;:]+$/, "").trim())
+        .filter(Boolean);
+      if (matches.length > 0) {
+        const unique = [...new Set(matches)].slice(0, 4);
         tags.push(rule.tag);
         if (rule.strong) hasStrongPattern = true;
-        const snippet = m[0].replace(/[.,;:]+$/, "").trim();
         reasons.push(
           rule.tag === "Em-dash Clause" || rule.tag === "Not just X, but Y"
             ? rule.tag
-            : `${rule.tag} (${snippet.slice(0, 32)})`,
+            : `${rule.tag} (${unique.join(", ").slice(0, 48)})`,
         );
       }
     }
@@ -289,7 +292,7 @@ export function runLocalStyleAudit(text: string): LocalStyleAudit {
   const flaggedCount = items.filter((it) => it.severity !== "none").length;
   const summaryNote =
     `Checked ${sentences.length} sentences locally (burstiness CV ${metrics.burstinessCV.toFixed(2)}, opening variety ${Math.round(metrics.openingVariety * 100)}%). ` +
-    `${flaggedCount} sentence${flaggedCount === 1 ? "" : "s"} carry AI-pattern/style flags. This is a rule-based style heatmap, not a detector percentage.`;
+    `${flaggedCount} sentence${flaggedCount === 1 ? " carries" : "s carry"} AI-pattern/style flags. This is a rule-based style heatmap, not a detector percentage.`;
 
   return {
     sentences: items,
