@@ -143,12 +143,12 @@ let keyCursor = 0;
 function getSharedQueue(): RequestQueue {
   if (!sharedQueue) {
     sharedQueue = new RequestQueue({
-      concurrency: parseEnvInt("GEMINI_MAX_CONCURRENCY", 1, 1),
-      minIntervalMs: parseEnvInt("GEMINI_MIN_INTERVAL_MS", 500, 0),
+      concurrency: parseEnvInt("GEMINI_MAX_CONCURRENCY", 2, 1),
+      minIntervalMs: parseEnvInt("GEMINI_MIN_INTERVAL_MS", 150, 0),
       // Keep per-attempt retries low because we also rotate across keys and fallback models.
       maxRetries: parseEnvInt("GEMINI_MAX_RETRIES", 1, 0),
-      baseDelayMs: 800,
-      maxDelayMs: 4000,
+      baseDelayMs: 600,
+      maxDelayMs: 3000,
     });
   }
   return sharedQueue;
@@ -312,7 +312,7 @@ export function createGeminiClient(options?: {
   const verifyFallbacks = options?.fallbackModels ?? getFallbackGeminiModels(verifyModel);
   const openaiModel = options?.openaiModel ?? (process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL);
   const queue = options?.queue ?? getSharedQueue();
-  const timeoutMs = options?.timeoutMs ?? 20000;
+  const timeoutMs = options?.timeoutMs ?? 15000;
   const clients = keys.map((apiKey) => new GoogleGenAI({ apiKey }));
 
   return {

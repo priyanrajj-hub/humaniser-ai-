@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { buildChunks } from "@/lib/chunking";
 import { parseFileInBrowser } from "@/lib/parsing/client-parser";
+import { tableToText } from "@/lib/parsing/text-parser";
+import { lockUnitsPlaceholders } from "@/lib/placeholders";
 import { computeStyleMetrics } from "@/lib/style/metrics";
 import { exportBlocksToText } from "@/lib/export/text-export";
 import type {
   DetectorStatus,
+  MeaningVerification,
   ParsedDocument,
-  PipelineProgressEvent,
   ProcessedBlock,
   Tone,
 } from "@/lib/types";
@@ -147,110 +150,197 @@ export function HumanizeWorkspace() {
     setError(null);
     setIsRunning(true);
     setHasCompleted(false);
-    setBlocks(toInitialBlocks(parsedDoc));
+    const initialBlocks = toInitialBlocks(parsedDoc);
+    setBlocks(initialBlocks);
+
+    const chunks = buildChunks(parsedDoc.blocks);
+    if (chunks.length === 0) {
+      setIsRunning(false);
+      setHasCompleted(true);
+      setProgress({
+        completed: 0,
+        total: 0,
+        lockedPlaceholders: 0,
+        retries: 0,
+        flagged: 0,
+        activeMessage: "No rewritable prose blocks found.",
+      });
+      return;
+    }
+
+    const totalLocked = chunks.reduce(
+      (sum, ch) =>
+        sum + lockUnitsPlaceholders(ch.units.map((u) => ({ key: u.key, text: u.text }))).allEntries.length,
+      0,
+    );
+
     setProgress({
       completed: 0,
-      total: 0,
-      lockedPlaceholders: 0,
+      total: chunks.length,
+      lockedPlaceholders: totalLocked,
       retries: 0,
       flagged: 0,
-      activeMessage: "Preparing chunks and locking protected items...",
+      activeMessage: `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
     });
 
-    try {
-      const res = await fetch("/api/humanize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          blocks: parsedDoc.blocks,
-          tone,
-          writingSample,
+    type ChunkApiResponse = {
+      status: "ok" | "retried" | "flagged_original";
+      attempts: number;
+      restoredByKey: Record<string, string>;
+      lockedCount: number;
+      verification: MeaningVerification;
+      styleWarnings: string[];
+      flagReason?: string;
+      error?: string;
+    };
+
+    let completed = 0;
+    let retried = 0;
+    let flagged = 0;
+    let nextIdx = 0;
+    const errors: string[] = [];
+
+    // Per-chunk HTTP requests eliminate Vercel's 60s monolithic stream timeout;
+    // running 2 chunks concurrently cuts total wall-clock time roughly in half.
+    const concurrency = Math.min(2, chunks.length);
+
+    const applyChunkResult = (
+      chunkIdx: number,
+      outcome: ChunkApiResponse,
+    ) => {
+      const chunk = chunks[chunkIdx];
+      setBlocks((prev) =>
+        prev.map((block) => {
+          const matchingUnits = chunk.units.filter((u) => u.blockId === block.id);
+          if (matchingUnits.length === 0) return block;
+
+          if (block.type === "table") {
+            const nextRows = (block.rewrittenRows ?? block.originalRows ?? []).map((r) => [...r]);
+            for (const u of matchingUnits) {
+              if (typeof u.rowIndex === "number" && typeof u.colIndex === "number" && nextRows[u.rowIndex]) {
+                nextRows[u.rowIndex][u.colIndex] =
+                  outcome.status === "flagged_original"
+                    ? u.text
+                    : (outcome.restoredByKey[u.key] ?? u.text);
+              }
+            }
+            return {
+              ...block,
+              rewrittenRows: nextRows,
+              rewrittenText: tableToText(nextRows),
+              status: outcome.status,
+              attempts: outcome.attempts,
+              flagReason: outcome.flagReason,
+              verification: {
+                ...outcome.verification,
+                styleWarnings: outcome.styleWarnings,
+              },
+            };
+          }
+
+          const unit = matchingUnits[0];
+          const nextText =
+            outcome.status === "flagged_original"
+              ? unit.text
+              : (outcome.restoredByKey[unit.key] ?? unit.text);
+          return {
+            ...block,
+            rewrittenText: nextText,
+            status: outcome.status,
+            attempts: outcome.attempts,
+            flagReason: outcome.flagReason,
+            verification: {
+              ...outcome.verification,
+              styleWarnings: outcome.styleWarnings,
+            },
+          };
         }),
-      });
+      );
+    };
 
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({ error: "Humanize request failed." }));
-        throw new Error(payload.error || `HTTP ${res.status}`);
-      }
-
-      if (!res.body) {
-        throw new Error("Streaming response body was unavailable.");
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
+    const worker = async () => {
       while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= chunks.length) return;
+        const chunk = chunks[idx];
 
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const event = JSON.parse(line) as PipelineProgressEvent;
+        let outcome: ChunkApiResponse | null = null;
+        let lastErr = "";
 
-          if (event.type === "start") {
-            setProgress({
-              completed: 0,
-              total: event.totalChunks,
-              lockedPlaceholders: event.lockedPlaceholders,
-              retries: 0,
-              flagged: 0,
-              activeMessage: `Starting ${event.totalChunks} chunk${event.totalChunks === 1 ? "" : "s"} with ${event.model}...`,
+        // Retry once at the transport layer if a transient hiccup occurs
+        for (let netTry = 0; netTry < 2; netTry++) {
+          try {
+            const res = await fetch("/api/humanize-chunk", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                units: chunk.units,
+                tone,
+                writingSample,
+                previousContext: chunk.previousContext,
+              }),
             });
-          } else if (event.type === "chunk_start") {
-            setProgress((prev) => ({
-              ...prev,
-              activeMessage: `Rewriting & verifying chunk ${event.chunkIndex + 1} of ${event.totalChunks} (${event.wordCount} words)...`,
-            }));
-          } else if (event.type === "chunk_retry") {
-            setProgress((prev) => ({
-              ...prev,
-              retries: prev.retries + 1,
-              activeMessage: `Chunk ${event.chunkIndex + 1} failed check — retry ${event.attempt - 1}/2...`,
-            }));
-          } else if (event.type === "chunk_done") {
-            setBlocks((prev) => {
-              const map = new Map(event.updatedBlocks.map((b) => [b.id, b]));
-              return prev.map((b) => map.get(b.id) ?? b);
-            });
-            setProgress((prev) => ({
-              ...prev,
-              completed: event.chunkIndex + 1,
-              flagged: prev.flagged + (event.status === "flagged_original" ? 1 : 0),
-              activeMessage:
-                event.status === "flagged_original"
-                  ? `Chunk ${event.chunkIndex + 1} kept original after retries.`
-                  : `Chunk ${event.chunkIndex + 1} verified.`,
-            }));
-          } else if (event.type === "complete") {
-            setBlocks(event.blocks);
-            setProgress({
-              completed: event.summary.completedChunks,
-              total: event.summary.totalChunks,
-              lockedPlaceholders: event.summary.lockedPlaceholders,
-              retries: event.summary.retriedChunks,
-              flagged: event.summary.flaggedChunks,
-              activeMessage:
-                event.summary.flaggedChunks > 0
-                  ? `Finished with ${event.summary.flaggedChunks} flagged chunk${event.summary.flaggedChunks === 1 ? "" : "s"} kept original.`
-                  : "All chunks rewritten and verified.",
-            });
-            setHasCompleted(true);
-          } else if (event.type === "error") {
-            throw new Error(event.message);
+            const data = (await res.json()) as ChunkApiResponse;
+            if (!res.ok) {
+              throw new Error(data.error || `HTTP ${res.status}`);
+            }
+            outcome = data;
+            break;
+          } catch (err) {
+            lastErr = err instanceof Error ? err.message : "Network error.";
           }
         }
+
+        if (outcome) {
+          applyChunkResult(idx, outcome);
+          if (outcome.status === "retried") retried += 1;
+          if (outcome.status === "flagged_original") flagged += 1;
+        } else {
+          // Keep original text for this chunk instead of aborting the whole document
+          const fallbackOutcome: ChunkApiResponse = {
+            status: "flagged_original",
+            attempts: 1,
+            restoredByKey: {},
+            lockedCount: 0,
+            verification: {
+              meaningPreserved: true,
+              droppedFacts: [],
+              addedFacts: [],
+              alteredTerms: [],
+              reason: `Kept original after request error: ${lastErr}`,
+            },
+            styleWarnings: [],
+            flagReason: `Kept original after request error: ${lastErr}`,
+          };
+          applyChunkResult(idx, fallbackOutcome);
+          flagged += 1;
+          errors.push(`Chunk ${idx + 1}: ${lastErr}`);
+        }
+
+        completed += 1;
+        setProgress({
+          completed,
+          total: chunks.length,
+          lockedPlaceholders: totalLocked,
+          retries: retried,
+          flagged,
+          activeMessage:
+            completed < chunks.length
+              ? `Completed ${completed}/${chunks.length} chunks — processing remaining...`
+              : flagged > 0
+                ? `Finished with ${flagged} flagged chunk${flagged === 1 ? "" : "s"} kept original.`
+                : "All chunks rewritten and verified.",
+        });
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Pipeline failed.");
-      setProgress((prev) => ({
-        ...prev,
-        activeMessage: "Stopped due to an error.",
-      }));
+    };
+
+    try {
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (errors.length > 0) {
+        setError(errors.join(" | "));
+      }
+      setHasCompleted(true);
     } finally {
       setIsRunning(false);
     }
