@@ -1,5 +1,7 @@
 # HumanizeDoc
 
+**Live app:** [https://humanizedoc.vercel.app](https://humanizedoc.vercel.app)
+
 HumanizeDoc is a Next.js (App Router) + TypeScript web application that rewrites `.docx`, `.pdf`, `.txt`, and `.md` documents into natural, varied human prose without changing meaning, facts, or technical values.
 
 There is no database. Uploaded documents and generated rewrites are processed in memory and are never stored on the server.
