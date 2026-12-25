@@ -8,15 +8,20 @@ There is no database. Uploaded documents and generated rewrites are processed in
 
 ## Before / After Proof (Live ZeroGPT)
 
-![ZeroGPT Before and After — Original Q1 prose at 100% AI vs local humanizer-12b rewrite at 0% AI (Your Text is Human written)](docs/assets/zerogpt-before-after.png)
+### Q1 Prose — `100% AI` → `0% AI` (`Your Text is Human written`)
+
+![ZeroGPT Before and After — Original Q1 prose at 100% AI vs local humanizer-12b rewrite at 0% AI (Your Text is Human written)](docs/assets/zerogpt-q1-100-to-0.png)
 
 Full-resolution captures: [Before — `100% AI` (`zerogpt-before-100ai.png`)](docs/assets/zerogpt-before-100ai.png) · [After — `0% AI` (`zerogpt-after-0ai.png`)](docs/assets/zerogpt-after-0ai.png)
 
-> Live side-by-side capture on `zerogpt.com` (Dec 25, 2026) showing the full site UI and exact same anonymized **Q1** section (no student name, roll number, or campus data).
-> - **Before (original Q1):** `100.0% AI` (`396/396` words flagged — *"Your Text is AI/GPT Generated"*).
-> - **After (local `humanizer-12b` `IQ2_XS-QAT`, `raw: true`, section mode):** `0.0% AI` (`0/347` words flagged, `isHuman: 100` — *"Your Text is Human written"*).
+### Full 25-Page `.docx` Upload — `86.3% AI` → `31.9% AI` (Redacted)
+
+![ZeroGPT Full Docx Upload — Original 25-page docx at 86.3% AI vs humanized docx at 31.9% AI (Most Likely Human written)](docs/assets/zerogpt-docx-86-to-31.png)
+
+> All captures above are from `zerogpt.com` (Dec 25, 2026) with no student name, roll number, campus name, ads, or browser chrome.
+> - **Q1 prose (live capture):** dropped from `100.0% AI` (`396/396` words flagged — *"Your Text is AI/GPT Generated"*) to `0.0% AI` (`0/347` words flagged, `isHuman: 100` — *"Your Text is Human written"*).
 > - **All 5 sections (`Q1`–`Q5`):** Individually, each dropped from `100.0% AI` (`isHuman: 0`) to `0.0% AI` (`0` words flagged, `isHuman: 100`, *"Your Text is Human written"*): Q1 `0/347`, Q2 `0/355`, Q3 `0/224`, Q4 `0/267`, Q5 `0/252`. Combined Q1–Q5 (`1,445w`) scored `0.0% AI` on the gauge (`17/1,445` words flagged in API, *"Most Likely Human written"*).
-> - **Full 25-page `.docx` upload** (ZeroGPT's `15,000`-char window, including untouched cover/tables/prompts): dropped from `86.3% AI` to `31.9% AI` (*"Most Likely Human written"*). Unredacted full-document screenshots are omitted to keep personal info out of this public repo.
+> - **Full 25-page `.docx` upload** (`15,000`-char ZeroGPT window, including untouched cover page, tables, and faculty prompts): dropped from `86.3% AI` (*"AI/GPT Generated"*) to `31.9% AI` (*"Most Likely Human written"*).
 > - **Caveats:** GPTZero Model `5.0b` still flagged the cover-heavy truncated upload (`9,999` chars) as `100% AI`, and 2-bit quantized rewrites need manual grammar proofreading before submission. No tool guarantees `0%` across every detector.
 
 ## How the pipeline works
