@@ -174,5 +174,12 @@ describe("placeholder locking and restoration", () => {
     // Longer comma-where Task labels stay locked verbatim
     const longTask = "Task 7 (comparison), where n is days, q is queries and u is updates:";
     expect(lockPlaceholders(longTask).entries[0]?.original).toBe(longTask);
+
+    // Space before "(" must NOT swallow preceding English word into equation span
+    const avgLine = "Average case is O(n), about (n+1)/2 = 4.5 checks.";
+    const avgLocked = lockPlaceholders(avgLine);
+    expect(avgLocked.entries.some((e) => e.original === "about (n+1)/2")).toBe(false);
+    expect(avgLocked.entries.some((e) => e.original === "(n+1)/2 = 4.5")).toBe(true);
+    expect(restorePlaceholders(avgLocked.protectedText, avgLocked.entries)).toBe(avgLine);
   });
 });

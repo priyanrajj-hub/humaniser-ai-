@@ -29,9 +29,9 @@ describe("local Ollama connector", () => {
     expect(stripThinkingTags("<think>internal reasoning</think>\nFinal text.")).toBe("Final text.");
   });
 
-  it("detects dropped numbers and Big-O bounds in raw rewrites", () => {
+  it("detects dropped numbers and Big-O bounds in raw rewrites and tolerates lowercase o(n)", () => {
     const orig = "Linear takes 10,00,000 checks in O(n); binary takes 20 in O(log n).";
-    expect(findDroppedProtectedLiterals(orig, "Linear needs 10,00,000 in O(n), binary 20 in O(log n).")).toEqual([]);
+    expect(findDroppedProtectedLiterals(orig, "Linear needs 10,00,000 in o(n), binary 20 in o(log n).")).toEqual([]);
     const dropped = findDroppedProtectedLiterals(orig, "Linear takes 1,000,000 checks, binary takes 20.");
     expect(dropped).toContain("10,00,000");
     expect(dropped).toContain("O(n)");

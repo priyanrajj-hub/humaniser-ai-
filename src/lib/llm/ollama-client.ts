@@ -110,6 +110,21 @@ export function isDedicatedHumanizerModel(modelName: string): boolean {
 }
 
 /**
+ * Restores canonical uppercase Big-O notation (e.g. o(n) -> O(n), o(log n) -> O(log n))
+ * and fixes lowercase line/sentence starts emitted by aggressively quantized 2-bit models.
+ */
+export function normalizeLocalRewriteFormatting(text: string, source: string): string {
+  let out = text.replace(/\bo\s*\(\s*(1|[nNkKmM]|log\s*[nN]|[nN]\s*log\s*[nN]|[nN]\s*\^\s*\d+|[nN]\s*\*\s*[nN]|V\s*\+\s*E)\s*\)/g, (_, inner: string) => {
+    const srcHasUpper = /\bO\s*\(/.test(source);
+    return `${srcHasUpper ? "O" : "o"}(${inner.replace(/\s+/g, " ").trim()})`;
+  });
+  out = out
+    .replace(/(^|\n)([a-z])(?=[a-zA-Z])/g, (_, pre: string, ch: string) => `${pre}${ch.toUpperCase()}`)
+    .replace(/([.!?]\s+)([a-z])(?=[a-zA-Z])/g, (_, pre: string, ch: string) => `${pre}${ch.toUpperCase()}`);
+  return out;
+}
+
+/**
  * Checks that every locked literal (numbers, equations/Big-O, arrays, dates, IDs,
  * URLs, emails, code) from the original text survived intact in the rewrite.
  */
@@ -119,13 +134,18 @@ export function findDroppedProtectedLiterals(
 ): string[] {
   const locked = lockPlaceholders(original);
   const dropped: string[] = [];
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const rewNorm = norm(rewritten);
+  const rewLower = rewNorm.toLowerCase();
   for (const entry of locked.entries) {
     if (entry.kind === "quote" || entry.kind === "name") continue;
-    const needle = entry.original.trim();
+    const needle = norm(entry.original);
     if (!needle) continue;
-    if (!rewritten.includes(needle)) {
-      dropped.push(needle);
+    if (entry.kind === "equation" && /^(?:O|o)\s*\(/.test(needle)) {
+      if (rewLower.includes(needle.toLowerCase())) continue;
     }
+    if (rewNorm.includes(needle)) continue;
+    dropped.push(needle);
   }
   return [...new Set(dropped)];
 }
@@ -315,12 +335,13 @@ export async function rewriteBlockWithOllama(params: {
     }
 
     if (!rawOutput) continue;
-    // Normalize smart quotes/apostrophes, strip injected em-dashes, collapse accidental double periods.
-    const cleaned = normalizeSmartPunctuation(
-      stripInjectedEmDashes(rawOutput, params.text),
-    )
-      .replace(/(?<!\.)\.\.(?!\.)/g, ".")
-      .trim();
+    // Normalize smart quotes/apostrophes, strip injected em-dashes, fix Big-O/sentence casing, collapse double periods.
+    const cleaned = normalizeLocalRewriteFormatting(
+      normalizeSmartPunctuation(stripInjectedEmDashes(rawOutput, params.text))
+        .replace(/(?<!\.)\.\.(?!\.)/g, ".")
+        .trim(),
+      params.text,
+    );
 
     // Resample if Smaug/model drifted to another script (e.g. English -> Russian) or injected hidden chars
     const nextScript = detectMainScript(cleaned);
