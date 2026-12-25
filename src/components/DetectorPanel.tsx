@@ -146,14 +146,14 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
         <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-ink-muted">
-              Flags AI-favored clichés, repeated openings, passive chains, forced triplets, and flat sentence-length runs. Instant, offline, never shows a fake percentage.
+              Flags all 10 documented AI writing patterns (GPTZero/Wikipedia taxonomy), top AI vocabulary phrases, em-dashes, trailing participle tails, repeated openings, passive chains, uniform cadence runs, and neighbor-flagged context. Instant, offline, never shows a fake percentage.
             </p>
             <button
               type="button"
               onClick={handleRunStyleAudit}
               className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
             >
-              {styleRan ? "Refresh style audit" : "Run free style audit"}
+              {styleRan ? "Refresh heatmap" : "Run free style heatmap"}
             </button>
           </div>
 
@@ -162,6 +162,18 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
               <p className="rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
                 {styleAudit.summaryNote}
               </p>
+              {styleAudit.patternCounts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {styleAudit.patternCounts.map((p) => (
+                    <span
+                      key={p.tag}
+                      className="rounded border border-warn-border bg-warn-bg px-2 py-0.5 font-mono text-[10px] text-warn-ink"
+                    >
+                      {p.tag}: {p.count}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                 {styleAudit.sentences.map((s) => (
                   <div
@@ -177,7 +189,8 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
                     <p>{s.sentence}</p>
                     {s.reasons.length > 0 && (
                       <p className="mt-1 font-mono text-[10px] text-ink-subtle">
-                        {s.wordCount}w · {s.reasons.join(" · ")}
+                        {s.wordCount}w
+                        {s.contextElevated ? " · context-elevated" : ""} · {s.reasons.join(" · ")}
                       </p>
                     )}
                   </div>

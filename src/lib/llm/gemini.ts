@@ -17,6 +17,79 @@ export const DEFAULT_FALLBACK_MODELS = [
   "gemini-3.8-flash",
 ];
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+export const DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free";
+export const DEFAULT_CEREBRAS_MODEL = "llama-3.3-70b";
+
+export interface OpenAiCompatProvider {
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  extraHeaders?: Record<string, string>;
+}
+
+function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns the first configured free/BYO non-Gemini OpenAI-compatible provider
+ * (Groq, OpenRouter, Cerebras, or custom HTTPS endpoint). Used as the return
+ * model in Deep Pivot mode to break single-family Gemini token distribution and
+ * SynthID-Text watermarking when configured.
+ */
+export function getCrossFamilyProvider(): OpenAiCompatProvider | null {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    return {
+      name: "groq",
+      baseUrl: "https://api.groq.com/openai/v1/chat/completions",
+      apiKey: groqKey,
+      model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
+    };
+  }
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (openRouterKey) {
+    return {
+      name: "openrouter",
+      baseUrl: "https://openrouter.ai/api/v1/chat/completions",
+      apiKey: openRouterKey,
+      model: process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL,
+      extraHeaders: { "X-Title": "HumanizeDoc" },
+    };
+  }
+  const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
+  if (cerebrasKey) {
+    return {
+      name: "cerebras",
+      baseUrl: "https://api.cerebras.ai/v1/chat/completions",
+      apiKey: cerebrasKey,
+      model: process.env.CEREBRAS_MODEL?.trim() || DEFAULT_CEREBRAS_MODEL,
+    };
+  }
+  const customUrl = process.env.CROSS_FAMILY_BASE_URL?.trim();
+  const customKey = process.env.CROSS_FAMILY_API_KEY?.trim();
+  const customModel = process.env.CROSS_FAMILY_MODEL?.trim();
+  if (customUrl && customKey && customModel && isSafeHttpsUrl(customUrl)) {
+    return {
+      name: "custom",
+      baseUrl: customUrl,
+      apiKey: customKey,
+      model: customModel,
+    };
+  }
+  return null;
+}
+
+export function isValidCrossFamilyBaseUrl(raw: string): boolean {
+  return isSafeHttpsUrl(raw);
+}
 
 export function getDefaultGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
@@ -159,9 +232,8 @@ function getSharedQueue(): RequestQueue {
   return sharedQueue;
 }
 
-async function callOpenAiFallback(params: {
-  apiKey: string;
-  model: string;
+async function callOpenAiCompat(params: {
+  provider: OpenAiCompatProvider;
   systemInstruction: string;
   contents: string;
   temperature: number;
@@ -170,14 +242,15 @@ async function callOpenAiFallback(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), params.timeoutMs);
   try {
-    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+    const resp = await fetch(params.provider.baseUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${params.apiKey}`,
+        Authorization: `Bearer ${params.provider.apiKey}`,
+        ...(params.provider.extraHeaders ?? {}),
       },
       body: JSON.stringify({
-        model: params.model,
+        model: params.provider.model,
         temperature: params.temperature,
         response_format: { type: "json_object" },
         messages: [
@@ -190,7 +263,9 @@ async function callOpenAiFallback(params: {
 
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
-      throw new Error(`OpenAI HTTP ${resp.status}: ${sanitizeErrorMessage(body).slice(0, 140)}`);
+      throw new Error(
+        `${params.provider.name} HTTP ${resp.status}: ${sanitizeErrorMessage(body).slice(0, 140)}`,
+      );
     }
 
     const data = (await resp.json()) as {
@@ -198,7 +273,7 @@ async function callOpenAiFallback(params: {
     };
     const content = data.choices?.[0]?.message?.content;
     if (!content || !content.trim()) {
-      throw new Error("OpenAI returned an empty response.");
+      throw new Error(`${params.provider.name} returned an empty response.`);
     }
     return content;
   } finally {
@@ -211,6 +286,8 @@ async function generateWithFallback(params: {
   queue: RequestQueue;
   primaryModel: string;
   fallbackModels: string[];
+  crossFamilyProvider?: OpenAiCompatProvider | null;
+  preferCrossFamily?: boolean;
   openaiApiKey?: string;
   openaiModel: string;
   contents: string;
@@ -221,6 +298,24 @@ async function generateWithFallback(params: {
 }): Promise<{ text: string; usedModel: string }> {
   const modelCandidates = [params.primaryModel, ...params.fallbackModels];
   let lastErr: unknown;
+
+  // When a non-Gemini cross-family provider (Groq/OpenRouter/Cerebras) is configured
+  // and this call requests it (Deep Pivot return stage), try it FIRST to break
+  // Gemini's token distribution and SynthID-Text statistical markers.
+  if (params.preferCrossFamily && params.crossFamilyProvider) {
+    try {
+      const text = await callOpenAiCompat({
+        provider: params.crossFamilyProvider,
+        systemInstruction: params.systemInstruction,
+        contents: params.contents,
+        temperature: params.temperature,
+        timeoutMs: params.timeoutMs,
+      });
+      return { text, usedModel: `${params.crossFamilyProvider.name}:${params.crossFamilyProvider.model}` };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
 
   // Rotate starting key so traffic spreads evenly across configured Gemini keys
   const startKey = params.clients.length > 0 ? keyCursor % params.clients.length : 0;
@@ -261,21 +356,40 @@ async function generateWithFallback(params: {
         const hasMoreGeminiAttempts =
           offset < params.clients.length - 1 || mIdx < modelCandidates.length - 1;
         const canRetryNext = isRateLimitOrTransientError(err);
-        if (!canRetryNext && !params.openaiApiKey) {
+        if (!canRetryNext && !params.openaiApiKey && !params.crossFamilyProvider) {
           throw new Error(sanitizeErrorMessage(err, "Gemini request failed."));
         }
-        if (!hasMoreGeminiAttempts && !params.openaiApiKey) {
+        if (!hasMoreGeminiAttempts && !params.openaiApiKey && !params.crossFamilyProvider) {
           throw new Error(sanitizeErrorMessage(err, "All configured Gemini models/keys failed."));
         }
       }
     }
   }
 
+  if (params.crossFamilyProvider && !params.preferCrossFamily) {
+    try {
+      const text = await callOpenAiCompat({
+        provider: params.crossFamilyProvider,
+        systemInstruction: params.systemInstruction,
+        contents: params.contents,
+        temperature: params.temperature,
+        timeoutMs: params.timeoutMs,
+      });
+      return { text, usedModel: `${params.crossFamilyProvider.name}:${params.crossFamilyProvider.model}` };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
   if (params.openaiApiKey) {
     try {
-      const text = await callOpenAiFallback({
-        apiKey: params.openaiApiKey,
-        model: params.openaiModel,
+      const text = await callOpenAiCompat({
+        provider: {
+          name: "openai",
+          baseUrl: "https://api.openai.com/v1/chat/completions",
+          apiKey: params.openaiApiKey,
+          model: params.openaiModel,
+        },
         systemInstruction: params.systemInstruction,
         contents: params.contents,
         temperature: params.temperature,
@@ -296,6 +410,7 @@ export function createGeminiClient(options?: {
   model?: string;
   verifyModel?: string;
   fallbackModels?: string[];
+  crossFamilyProvider?: OpenAiCompatProvider | null;
   openaiApiKey?: string;
   openaiModel?: string;
   queue?: RequestQueue;
@@ -304,9 +419,13 @@ export function createGeminiClient(options?: {
   const keys =
     options?.apiKeys ??
     (options?.apiKey ? [options.apiKey] : getGeminiApiKeys());
+  const crossFamilyProvider =
+    options?.crossFamilyProvider !== undefined
+      ? options.crossFamilyProvider
+      : getCrossFamilyProvider();
   const openaiApiKey = options?.openaiApiKey ?? process.env.OPENAI_API_KEY?.trim();
 
-  if (keys.length === 0 && !openaiApiKey) {
+  if (keys.length === 0 && !crossFamilyProvider && !openaiApiKey) {
     throw new Error(
       "GEMINI_API_KEY is not configured. Add it to .env.local (or Vercel environment variables) and restart the server.",
     );
@@ -322,7 +441,12 @@ export function createGeminiClient(options?: {
   const clients = keys.map((apiKey) => new GoogleGenAI({ apiKey }));
 
   return {
-    modelName: keys.length > 0 ? model : openaiModel,
+    modelName:
+      keys.length > 0
+        ? model
+        : crossFamilyProvider
+          ? `${crossFamilyProvider.name}:${crossFamilyProvider.model}`
+          : openaiModel,
 
     async rewriteUnits({ systemPrompt, userPrompt, preferredModel, temperature }): Promise<RewrittenUnit[]> {
       const targetModel = preferredModel ?? model;
@@ -335,6 +459,8 @@ export function createGeminiClient(options?: {
         queue,
         primaryModel: targetModel,
         fallbackModels: targetFallbacks,
+        crossFamilyProvider,
+        preferCrossFamily: preferredModel === DEFAULT_PIVOT_RETURN_MODEL,
         openaiApiKey,
         openaiModel,
         contents: userPrompt,
@@ -353,6 +479,8 @@ export function createGeminiClient(options?: {
         queue,
         primaryModel: verifyModel,
         fallbackModels: verifyFallbacks,
+        crossFamilyProvider,
+        preferCrossFamily: false,
         openaiApiKey,
         openaiModel,
         contents: userPrompt,

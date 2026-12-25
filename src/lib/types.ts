@@ -224,6 +224,8 @@ export interface DetectorStatus {
   sapling: boolean;
   geminiConfigured: boolean;
   geminiModel: string;
+  crossFamilyProvider?: string;
+  crossFamilyModel?: string;
 }
 
 export interface DiffSegment {

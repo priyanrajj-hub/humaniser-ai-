@@ -1,5 +1,5 @@
 import type { DocBlock, RewriteUnit } from "@/lib/types";
-import { shouldRewriteTableCell, tableToText } from "./text-parser";
+import { shouldRewriteTableCell } from "./text-parser";
 
 export function blocksToPlainText(blocks: DocBlock[], useRewritten = false): string {
   const parts: string[] = [];
@@ -91,8 +91,16 @@ export function extractRewriteUnits(blocks: DocBlock[]): RewriteUnit[] {
 export function countDocumentWords(blocks: DocBlock[]): number {
   let total = 0;
   for (const block of blocks) {
-    const text = block.type === "table" && block.rows ? tableToText(block.rows) : block.text;
-    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (block.type === "table" && block.rows) {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          const words = cell.trim().split(/\s+/).filter(Boolean);
+          total += words.length;
+        }
+      }
+      continue;
+    }
+    const words = block.text.trim().split(/\s+/).filter(Boolean);
     total += words.length;
   }
   return total;

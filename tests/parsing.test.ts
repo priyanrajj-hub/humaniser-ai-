@@ -86,6 +86,9 @@ describe("document parsing", () => {
     const code = parsed.blocks.find((b) => b.type === "code");
     expect(code?.rewritable).toBe(false);
     expect(code?.text).toContain("int mid");
+    // Table cell separator "|" must not inflate word count ("O(log n)" is 2 tokens -> 10 table tokens)
+    const codeWords = "int mid = low + (high - low) / 2;".split(/\s+/).length;
+    expect(parsed.wordCount).toBe(3 + 11 + 1 + 7 + 7 + 4 + 5 + 10 + codeWords);
   });
 
   it("parses a real .docx buffer via mammoth preserving headings, lists, and tables", async () => {

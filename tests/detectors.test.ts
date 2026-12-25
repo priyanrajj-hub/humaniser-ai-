@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDetectorCheck } from "@/lib/detectors";
+import { detectAiPatterns, runLocalStyleAudit } from "@/lib/style/sentence-audit";
 
 describe("pluggable AI-detector API clients", () => {
   afterEach(() => {
@@ -76,5 +77,44 @@ describe("pluggable AI-detector API clients", () => {
     expect(res.estimatedAiScore).toBe(14.2);
     expect(res.verdict).toBe("human");
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("10-pattern AI style heatmap", () => {
+  it("detects GPTZero/Wikipedia AI patterns, AI vocab, em-dashes, and trailing participles", () => {
+    const sample = [
+      "This pivotal moment plays a crucial role—it's not just a tool, but a revolution.",
+      "Certainly, studies show it delivers a nuanced understanding, resulting in broad implications.",
+      "It is worth noting that speed, cost, and quality matter while experts agree on the seamless design.",
+    ].join(" ");
+
+    const { tags, vocabHits } = detectAiPatterns(sample);
+    expect(tags).toContain("Overblown Importance");
+    expect(tags).toContain("Not just X, but Y");
+    expect(tags).toContain("Em-dash Clause");
+    expect(tags).toContain("Chatbot Language");
+    expect(tags).toContain("Phantom Experts");
+    expect(tags).toContain("Trailing Participle");
+    expect(tags).toContain("Empty Commentary");
+    expect(tags).toContain("Everything in Threes");
+    expect(tags).toContain("Sales-pitch Tone");
+    expect(tags).toContain("AI Vocab");
+    expect(vocabHits).toContain("a nuanced understanding");
+  });
+
+  it("elevates a mild sentence when both adjacent sentences carry flags", () => {
+    const text = [
+      "Furthermore, this system utilizes robust logic.",
+      "The file is saved right after.",
+      "Moreover, this comprehensive tool revolutionizes output.",
+    ].join(" ");
+
+    const audit = runLocalStyleAudit(text);
+    expect(audit.totalSentences).toBe(3);
+    expect(audit.sentences[0].severity).toBe("strong");
+    expect(audit.sentences[1].contextElevated).toBe(true);
+    expect(audit.sentences[1].severity).toBe("strong");
+    expect(audit.patternCounts.length).toBeGreaterThan(0);
+    expect(audit.summaryNote).toMatch(/not a detector percentage/i);
   });
 });

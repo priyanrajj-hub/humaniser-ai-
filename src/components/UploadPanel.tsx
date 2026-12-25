@@ -22,6 +22,8 @@ interface UploadPanelProps {
   isRunning: boolean;
   geminiConfigured: boolean;
   geminiModel: string;
+  crossFamilyProvider?: string;
+  crossFamilyModel?: string;
   error: string | null;
 }
 
@@ -93,6 +95,8 @@ export function UploadPanel({
   isRunning,
   geminiConfigured,
   geminiModel,
+  crossFamilyProvider,
+  crossFamilyModel,
   error,
 }: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -391,7 +395,9 @@ export function UploadPanel({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">
               {mode === "deep_pivot"
-                ? `Pipeline: ${geminiModel} → JA → gemini-3.1-flash-lite`
+                ? crossFamilyProvider && crossFamilyModel
+                  ? `Pipeline: ${geminiModel} → JA → ${crossFamilyProvider}:${crossFamilyModel}`
+                  : `Pipeline: ${geminiModel} → JA → gemini-3.1-flash-lite`
                 : `Model: ${geminiModel}`}
               {!geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
             </span>

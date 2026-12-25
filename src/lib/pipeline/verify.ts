@@ -15,6 +15,7 @@ import {
   detectTemplateOpeners,
   evaluateStyleWarnings,
 } from "@/lib/style/metrics";
+import { detectAiPatterns } from "@/lib/style/sentence-audit";
 import { runMeaningVerification, type HumanizeLLMClient } from "./rewrite";
 
 export interface LockedUnitInput {
@@ -116,6 +117,27 @@ export async function verifyChunkRewrite(params: {
     ) {
       styleRetryReasons.push(
         `Replace trailing ", -ing" participle tails (like ", resulting in..." or ", requiring...") with a separate short sentence or a "so/which/and" clause.`,
+      );
+    }
+    const { tags, vocabHits } = detectAiPatterns(combinedRewritten);
+    const hardPatternTags = tags.filter((t) =>
+      [
+        "Not just X, but Y",
+        "Overblown Importance",
+        "Empty Commentary",
+        "Sales-pitch Tone",
+        "Chatbot Language",
+        "Em-dash Clause",
+      ].includes(t),
+    );
+    if (hardPatternTags.length > 0) {
+      styleRetryReasons.push(
+        `Remove AI rhetorical pattern(s): ${hardPatternTags.join(", ")}. Rewrite in plain direct phrasing.`,
+      );
+    }
+    if (vocabHits.length > 0) {
+      styleRetryReasons.push(
+        `Replace AI-vocab phrase(s): ${vocabHits.slice(0, 4).map((v) => `"${v}"`).join(", ")}.`,
       );
     }
   }

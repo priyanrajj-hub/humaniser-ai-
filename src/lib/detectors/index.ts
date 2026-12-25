@@ -4,16 +4,29 @@ import type {
   DetectorSentenceScore,
   DetectorStatus,
 } from "@/lib/types";
-import { getDefaultGeminiModel, getGeminiApiKeys } from "@/lib/llm/gemini";
+import {
+  getCrossFamilyProvider,
+  getDefaultGeminiModel,
+  getGeminiApiKeys,
+} from "@/lib/llm/gemini";
 import { sanitizeErrorMessage } from "@/lib/security";
 
 export function getDetectorStatus(): DetectorStatus {
+  const cross = getCrossFamilyProvider();
   return {
     gptzero: Boolean(process.env.GPTZERO_API_KEY?.trim()),
     sapling: Boolean(process.env.SAPLING_API_KEY?.trim()),
     geminiConfigured:
-      getGeminiApiKeys().length > 0 || Boolean(process.env.OPENAI_API_KEY?.trim()),
+      getGeminiApiKeys().length > 0 ||
+      Boolean(cross) ||
+      Boolean(process.env.OPENAI_API_KEY?.trim()),
     geminiModel: getDefaultGeminiModel(),
+    ...(cross
+      ? {
+          crossFamilyProvider: cross.name,
+          crossFamilyModel: cross.model,
+        }
+      : {}),
   };
 }
 

@@ -198,7 +198,7 @@ export function HumanizeWorkspace() {
       flagged: 0,
       activeMessage:
         mode === "deep_pivot"
-          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in Deep Pivot mode (${status.geminiModel} → JA → gemini-3.1-flash-lite)...`
+          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in Deep Pivot mode (${status.geminiModel} → JA → ${status.crossFamilyProvider && status.crossFamilyModel ? `${status.crossFamilyProvider}:${status.crossFamilyModel}` : "gemini-3.1-flash-lite"})...`
           : `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
     });
 
@@ -464,6 +464,8 @@ export function HumanizeWorkspace() {
         isRunning={isRunning}
         geminiConfigured={status.geminiConfigured}
         geminiModel={status.geminiModel}
+        crossFamilyProvider={status.crossFamilyProvider}
+        crossFamilyModel={status.crossFamilyModel}
         error={error}
       />
 
