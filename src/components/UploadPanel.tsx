@@ -23,6 +23,8 @@ interface UploadPanelProps {
   ollamaError: string | null;
   isDetectingOllama: boolean;
   onDetectOllama: () => void;
+  ollamaCandidates: number;
+  onOllamaCandidatesChange: (n: number) => void;
   paragraphsOnly: boolean;
   onParagraphsOnlyChange: (val: boolean) => void;
   writingSample: string;
@@ -111,6 +113,8 @@ export function UploadPanel({
   ollamaError,
   isDetectingOllama,
   onDetectOllama,
+  ollamaCandidates,
+  onOllamaCandidatesChange,
   paragraphsOnly,
   onParagraphsOnlyChange,
   writingSample,
@@ -435,6 +439,27 @@ export function UploadPanel({
                     ))}
                   </select>
                 )}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-ink-muted">
+                  <label htmlFor="ollama-candidates" className="font-medium text-ink">
+                    Best-of-K samples (picks deepest faithful rewrite)
+                  </label>
+                  <select
+                    id="ollama-candidates"
+                    name="ollama-candidates"
+                    value={ollamaCandidates}
+                    onChange={(e) => onOllamaCandidatesChange(Number(e.target.value))}
+                    disabled={isRunning}
+                    className="rounded border border-line bg-surface px-2 py-0.5 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  >
+                    <option value={1}>1 (fastest)</option>
+                    <option value={2}>2</option>
+                    <option value={3}>3 (recommended)</option>
+                    <option value={4}>4 (deepest)</option>
+                  </select>
+                </div>
+                <p className="text-[11px] leading-snug text-ink-subtle">
+                  Auto-matches native prompts for <code className="font-mono">humanizer-12b</code>, <code className="font-mono">Smaug-Humanizer</code>, and <code className="font-mono">ai-text-humanizer</code> (RAIW).
+                </p>
                 {ollamaError && (
                   <p className="text-[11px] text-bad-ink">
                     {ollamaError} If calling from Vercel HTTPS, run in PowerShell then restart Ollama:{" "}
@@ -449,6 +474,9 @@ export function UploadPanel({
           {engine === "cloud" && (
           <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Rewrite mode</span>
+            <p className="mt-1 text-[11px] leading-snug text-ink-subtle">
+              Tip: frontier cloud models rarely beat strict detectors on their own. Switch to Local Ollama (<code className="font-mono">humanizer-12b</code> / <code className="font-mono">Smaug</code> / <code className="font-mono">ai-text-humanizer</code>) with Best-of-K for real distribution shift.
+            </p>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {MODE_OPTIONS.map((opt) => {
                 const selected = mode === opt.value;

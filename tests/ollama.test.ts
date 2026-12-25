@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildHumanizer12bPrompt,
+  detectHumanizerFamily,
+  detectMainScript,
   findDroppedProtectedLiterals,
   HUMANIZER_12B_INSTR,
   HUMANIZER_12B_SEP,
   isDedicatedHumanizerModel,
   normalizeLocalOllamaUrl,
   rewriteBlockWithOllama,
+  SMAUG_HUMANIZER_PROMPT,
   stripThinkingTags,
 } from "@/lib/llm/ollama-client";
 
@@ -57,5 +60,52 @@ describe("local Ollama connector", () => {
     expect(res.droppedLiterals).toEqual([]);
     expect(res.attempts).toBe(1);
     expect(res.rewrittenText).toContain("1105");
+  });
+
+  it("routes Smaug and RAIW families cleanly, catches script drift, and picks lowest-overlap Best-of-K", async () => {
+    expect(detectHumanizerFamily("abacusai/Smaug-Humanizer-Dial:IQ3_M")).toBe("smaug");
+    expect(detectHumanizerFamily("wiltodelta/ai-text-humanizer:4b")).toBe("raiw");
+    expect(detectHumanizerFamily("humanizer-12b")).toBe("humanizer_12b");
+    expect(detectHumanizerFamily("qwen3.5:4b")).toBe("general");
+    expect(detectMainScript("Hello world")).toBe("latin");
+    expect(detectMainScript("Привет мир")).toBe("cyrillic");
+
+    let call = 0;
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      call += 1;
+      expect(String(url)).toBe("http://127.0.0.1:11434/api/chat");
+      const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+      expect(body.messages[0].content).toContain(SMAUG_HUMANIZER_PROMPT.trim());
+      if (call === 1) {
+        // Script drift sample — must be rejected and resampled
+        return new Response(
+          JSON.stringify({ message: { content: "Линейный поиск проверяет записи 1025 по очереди." } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (call === 2) {
+        // Faithful but shallow copy (high bigram overlap)
+        return new Response(
+          JSON.stringify({ message: { content: "The linear search checked record 1025 first and finished in 8 checks." } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      // Faithful AND deeply rewritten (low bigram overlap, curly apostrophe normalized)
+      return new Response(
+        JSON.stringify({ message: { content: "Starting at 1025, it’s only 8 scans before a plain loop wraps up." } }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const res = await rewriteBlockWithOllama({
+      model: "abacusai/Smaug-Humanizer-Dial:IQ3_M",
+      text: "The linear search checked record 1025 first and took 8 checks.",
+      candidates: 2,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(call).toBe(3);
+    expect(res.droppedLiterals).toEqual([]);
+    expect(res.rewrittenText).toContain("it's only 8 scans");
+    expect(res.rewrittenText).not.toContain("\u2019");
   });
 });

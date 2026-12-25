@@ -74,6 +74,7 @@ export function HumanizeWorkspace() {
   const [ollamaUrl, setOllamaUrl] = useState(DEFAULT_OLLAMA_URL);
   const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([]);
   const [ollamaModel, setOllamaModel] = useState("");
+  const [ollamaCandidates, setOllamaCandidates] = useState(2);
   const [ollamaError, setOllamaError] = useState<string | null>(null);
   const [isDetectingOllama, setIsDetectingOllama] = useState(false);
   const [paragraphsOnly, setParagraphsOnly] = useState(false);
@@ -387,6 +388,7 @@ export function HumanizeWorkspace() {
                 text: u.text,
                 tone,
                 writingSample,
+                candidates: ollamaCandidates,
                 signal: controller.signal,
               });
               maxAttempts = Math.max(maxAttempts, r.attempts);
@@ -577,6 +579,7 @@ export function HumanizeWorkspace() {
           text: block.originalText,
           tone,
           writingSample,
+          candidates: ollamaCandidates,
         });
         const keptOriginal = r.droppedLiterals.length > 0;
         const updated: ProcessedBlock = {
@@ -647,6 +650,8 @@ export function HumanizeWorkspace() {
         ollamaError={ollamaError}
         isDetectingOllama={isDetectingOllama}
         onDetectOllama={handleDetectOllama}
+        ollamaCandidates={ollamaCandidates}
+        onOllamaCandidatesChange={setOllamaCandidates}
         paragraphsOnly={paragraphsOnly}
         onParagraphsOnlyChange={setParagraphsOnly}
         writingSample={writingSample}

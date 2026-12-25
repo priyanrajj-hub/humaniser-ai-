@@ -109,6 +109,16 @@ export function stripInjectedEmDashes(candidate: string, source: string): string
   return out;
 }
 
+/**
+ * Normalizes curly smart quotes/apostrophes to straight ASCII quotes/apostrophes.
+ * Runs BEFORE placeholder restoration so locked literal quotes stay untouched.
+ * Eliminates the empirically measured ZeroGPT Dec 2026 curly-apostrophe cliff
+ * (U+2019 vs U+0027) without using hidden Unicode or homoglyphs.
+ */
+export function normalizeSmartPunctuation(text: string): string {
+  return text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+}
+
 const PLURAL_TO_SINGULAR = new Map<string, string>([
   ["checks", "check"],
   ["steps", "step"],

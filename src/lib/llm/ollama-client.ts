@@ -1,4 +1,6 @@
-import { lockPlaceholders } from "@/lib/placeholders";
+import { lockPlaceholders, normalizeSmartPunctuation, stripInjectedEmDashes } from "@/lib/placeholders";
+import { computeBigramOverlap } from "@/lib/style/metrics";
+import { checkTextHygiene } from "@/lib/style/hygiene";
 
 export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
@@ -12,6 +14,57 @@ export const HUMANIZER_12B_INSTR =
   "Every fact, number, unit, date, name and quotation must survive unchanged.";
 
 export const HUMANIZER_12B_SEP = "\n\n### Rewritten:\n\n";
+
+// Exact instruction trained by abacusai/Smaug-Humanizer-Dial (Qwen3.5-9B + DIAL).
+export const SMAUG_HUMANIZER_PROMPT =
+  "Rewrite the AI-written text below so that it reads as if a person wrote it, in a person's own voice, wording and rhythm.\n\n" +
+  "Keep every fact, number, name and quote. Keep the structure and the language of the text. Output only the rewritten text.\n\n" +
+  "Text:\n";
+
+// Exact system instruction from wiltodelta/raiw-text-rewriter (gemma4-e4b/12b-v11-2-dpo).
+export const RAIW_HUMANIZER_SYSTEM =
+  "Rewrite the user's passage into natural, authentic human prose in the same language. Preserve every concrete fact, number, date, percentage, proper noun, technical identifier, polarity, causal claim, and Markdown structure with 100% fidelity. Do not add new facts, omit existing facts, or include preamble.";
+
+export type LocalHumanizerFamily = "humanizer_12b" | "smaug" | "raiw" | "general";
+
+const SCRIPT_RANGES: Array<[string, Array<[number, number]>]> = [
+  ["latin", [[0x41, 0x5a], [0x61, 0x7a], [0xc0, 0x24f]]],
+  ["greek", [[0x370, 0x3ff]]],
+  ["cyrillic", [[0x400, 0x52f]]],
+  ["arabic", [[0x600, 0x6ff]]],
+  ["hebrew", [[0x590, 0x5ff]]],
+  ["devanagari", [[0x900, 0x97f]]],
+  ["cjk", [[0x3040, 0x30ff], [0x3400, 0x9fff], [0xac00, 0xd7af]]],
+];
+
+export function detectMainScript(text: string): string | null {
+  const counts = new Map<string, number>();
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    for (const [name, ranges] of SCRIPT_RANGES) {
+      if (ranges.some(([lo, hi]) => code >= lo && code <= hi)) {
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+        break;
+      }
+    }
+  }
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [name, count] of counts.entries()) {
+    if (count > bestCount) {
+      best = name;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+export function detectHumanizerFamily(modelName: string): LocalHumanizerFamily {
+  if (/smaug/i.test(modelName)) return "smaug";
+  if (/raiw|ai-text-humanizer|remove-ai-watermarks/i.test(modelName)) return "raiw";
+  if (/humanizer/i.test(modelName)) return "humanizer_12b";
+  return "general";
+}
 
 export interface OllamaModelInfo {
   name: string;
@@ -53,7 +106,7 @@ export function stripThinkingTags(text: string): string {
 }
 
 export function isDedicatedHumanizerModel(modelName: string): boolean {
-  return /humanizer/i.test(modelName);
+  return detectHumanizerFamily(modelName) !== "general";
 }
 
 /**
@@ -109,24 +162,31 @@ export async function rewriteBlockWithOllama(params: {
   text: string;
   tone?: "academic" | "professional" | "casual";
   writingSample?: string;
+  candidates?: number;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<{
   rewrittenText: string;
   droppedLiterals: string[];
   attempts: number;
+  bigramOverlap?: number;
 }> {
   const fetchImpl = params.fetchImpl ?? fetch;
   const origin = normalizeLocalOllamaUrl(params.baseUrl ?? DEFAULT_OLLAMA_URL);
-  const dedicated = isDedicatedHumanizerModel(params.model);
-  const maxAttempts = 2;
+  const family = detectHumanizerFamily(params.model);
+  const srcScript = detectMainScript(params.text);
+  const desiredCandidates = Math.max(1, Math.min(4, Math.floor(params.candidates ?? 1)));
+  // Always allow at least 2 tries on fact-drop/script-drift; collect up to desiredCandidates faithful outputs and keep the lowest bigram overlap.
+  const maxAttempts = Math.max(2, desiredCandidates + 1);
   let lastText = params.text;
   let lastDropped: string[] = [];
+  let bestFaithful: { text: string; overlap: number } | null = null;
+  let faithfulCount = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let rawOutput = "";
 
-    if (dedicated) {
+    if (family === "humanizer_12b") {
       const prompt = buildHumanizer12bPrompt(params.text);
       const res = await fetchImpl(`${origin}/api/generate`, {
         method: "POST",
@@ -153,6 +213,58 @@ export async function rewriteBlockWithOllama(params: {
       }
       const data = (await res.json()) as { response?: string };
       rawOutput = stripThinkingTags(data.response ?? "");
+    } else if (family === "smaug") {
+      const res = await fetchImpl(`${origin}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: params.signal,
+        body: JSON.stringify({
+          model: params.model,
+          stream: false,
+          think: false,
+          options: {
+            temperature: 1.0,
+            top_p: 0.95,
+            top_k: 64,
+            num_ctx: 8192,
+            num_predict: 2048,
+          },
+          messages: [
+            { role: "user", content: `${SMAUG_HUMANIZER_PROMPT}${params.text.trim()}` },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Ollama (${params.model}) HTTP ${res.status}.`);
+      }
+      const data = (await res.json()) as { message?: { content?: string } };
+      rawOutput = stripThinkingTags(data.message?.content ?? "");
+    } else if (family === "raiw") {
+      const res = await fetchImpl(`${origin}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: params.signal,
+        body: JSON.stringify({
+          model: params.model,
+          stream: false,
+          think: false,
+          options: {
+            temperature: 1.0,
+            top_p: 0.95,
+            num_ctx: 4096,
+            num_predict: 2048,
+          },
+          messages: [
+            { role: "system", content: RAIW_HUMANIZER_SYSTEM },
+            { role: "user", content: params.text.trim() },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Ollama (${params.model}) HTTP ${res.status}.`);
+      }
+      const data = (await res.json()) as { message?: { content?: string } };
+      rawOutput = stripThinkingTags(data.message?.content ?? "");
     } else {
       const toneLine =
         params.tone === "casual"
@@ -203,15 +315,54 @@ export async function rewriteBlockWithOllama(params: {
     }
 
     if (!rawOutput) continue;
-    // Collapse accidental double periods ("N(N+1)/2..") without touching ellipses
-    const cleaned = rawOutput.replace(/(?<!\.)\.\.(?!\.)/g, ".").trim();
+    // Normalize smart quotes/apostrophes, strip injected em-dashes, collapse accidental double periods.
+    const cleaned = normalizeSmartPunctuation(
+      stripInjectedEmDashes(rawOutput, params.text),
+    )
+      .replace(/(?<!\.)\.\.(?!\.)/g, ".")
+      .trim();
+
+    // Resample if Smaug/model drifted to another script (e.g. English -> Russian) or injected hidden chars
+    const nextScript = detectMainScript(cleaned);
+    if (srcScript && nextScript && srcScript !== nextScript) {
+      lastDropped = [`script drift (${srcScript} -> ${nextScript})`];
+      continue;
+    }
+    const hygiene = checkTextHygiene(cleaned, params.text);
+    if (!hygiene.ok) {
+      lastDropped = hygiene.issues;
+      continue;
+    }
+
     const dropped = findDroppedProtectedLiterals(params.text, cleaned);
     lastText = cleaned;
     lastDropped = dropped;
 
     if (dropped.length === 0) {
-      return { rewrittenText: cleaned, droppedLiterals: [], attempts: attempt };
+      faithfulCount += 1;
+      const overlap = computeBigramOverlap(params.text, cleaned);
+      if (!bestFaithful || overlap < bestFaithful.overlap) {
+        bestFaithful = { text: cleaned, overlap };
+      }
+      // If we collected enough faithful candidates (or already achieved very deep rewrite <= 0.15 overlap), return early.
+      if (faithfulCount >= desiredCandidates || overlap <= 0.15) {
+        return {
+          rewrittenText: bestFaithful.text,
+          droppedLiterals: [],
+          attempts: attempt,
+          bigramOverlap: bestFaithful.overlap,
+        };
+      }
     }
+  }
+
+  if (bestFaithful) {
+    return {
+      rewrittenText: bestFaithful.text,
+      droppedLiterals: [],
+      attempts: maxAttempts,
+      bigramOverlap: bestFaithful.overlap,
+    };
   }
 
   return {

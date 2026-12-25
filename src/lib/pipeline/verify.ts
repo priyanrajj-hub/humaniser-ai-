@@ -7,6 +7,7 @@ import type {
 } from "@/lib/types";
 import {
   fixSingularCountAgreement,
+  normalizeSmartPunctuation,
   stripInjectedEmDashes,
   validateAndRestorePlaceholders,
 } from "@/lib/placeholders";
@@ -47,8 +48,10 @@ export async function verifyChunkRewrite(params: {
 
   for (const unit of params.lockedUnits) {
     const candidateRaw = rewrittenByKey.get(unit.key) ?? "";
-    const candidateNoDash = stripInjectedEmDashes(candidateRaw, unit.originalText);
-    const ph = validateAndRestorePlaceholders(candidateNoDash, unit.entries, params.prefix);
+    const candidateClean = normalizeSmartPunctuation(
+      stripInjectedEmDashes(candidateRaw, unit.originalText),
+    );
+    const ph = validateAndRestorePlaceholders(candidateClean, unit.entries, params.prefix);
     const repairedText = fixSingularCountAgreement(ph.restoredText, unit.entries);
     const checkedPh: PlaceholderValidationResult =
       repairedText === ph.restoredText ? ph : { ...ph, restoredText: repairedText };

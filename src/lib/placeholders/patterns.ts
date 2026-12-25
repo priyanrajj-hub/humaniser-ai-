@@ -162,7 +162,7 @@ export const PLACEHOLDER_PATTERNS: PatternSpec[] = [
   {
     kind: "id",
     regex: () =>
-      /^(?:Tasks?\s+\d+(?:\s*(?:and|&|,)\s*\d+)*(?:\s*\([^)\n]{1,60}\))?(?:\s*,\s*[^:\n]{1,35})?\s*:)/g,
+      /^(?:Tasks?\s+\d+(?:\s*(?:and|&|,)\s*\d+)*(?:\s*\([^)\n]{1,60}\))?(?:\s*,\s*[^:\n]{1,35})?\s*:|Tasks?\s+\d+(?:\s*(?:and|&|,)\s*\d+)*(?:\s*\([^)\n]{1,60}\))?\s*,\s*where\s+[^:\n]{1,100}:)/g,
     accept: (match) => match.index === 0,
   },
   // 8. Code-like expressions & equations in plain text:

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   lockPlaceholders,
   lockUnitsPlaceholders,
+  normalizeSmartPunctuation,
   restorePlaceholders,
   stripInjectedEmDashes,
   validateAndRestorePlaceholders,
@@ -164,5 +165,14 @@ describe("placeholder locking and restoration", () => {
     expect(
       stripInjectedEmDashes("Fast—very fast—search.", "Fast—very fast—search."),
     ).toBe("Fast—very fast—search.");
+
+    // Smart quotes/apostrophes normalize to straight ASCII before placeholder restore
+    expect(
+      normalizeSmartPunctuation("It’s a ‘fast’ check, “usually.”"),
+    ).toBe("It's a 'fast' check, \"usually.\"");
+
+    // Longer comma-where Task labels stay locked verbatim
+    const longTask = "Task 7 (comparison), where n is days, q is queries and u is updates:";
+    expect(lockPlaceholders(longTask).entries[0]?.original).toBe(longTask);
   });
 });
