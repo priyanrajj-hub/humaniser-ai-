@@ -84,4 +84,18 @@ describe("export round-trip", () => {
     expect(out).toContain("| Col A | Col B |");
     expect(out).toContain("| --- | --- |");
   });
+
+  it("strips XML-illegal control characters from exported .docx files", async () => {
+    const parsed = await parseDocument(
+      Buffer.from("Clean heading\n\nText with \u0007bell and \u000bvertical tab.", "utf8"),
+      "ctrl.txt",
+    );
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    const docxBuffer = await exportBlocksToDocxBuffer(processed, "Control\u0008Title");
+    const reparsed = await parseDocument(docxBuffer, "ctrl.docx");
+    const joined = reparsed.blocks.map((b) => b.text).join(" ");
+    expect(joined).toContain("bell");
+    expect(joined).toContain("vertical tab");
+    expect(joined).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  });
 });

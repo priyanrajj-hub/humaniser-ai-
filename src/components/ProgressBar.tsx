@@ -22,7 +22,11 @@ export function ProgressBar({
   const pct = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
 
   return (
-    <div className="rounded-lg border border-line bg-surface p-4">
+    <div
+      role="status"
+      aria-live="polite"
+      className="rounded-lg border border-line bg-surface p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 font-medium text-ink">
           <span

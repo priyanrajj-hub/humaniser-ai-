@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "description": "Document humanizer that rewrites prose in natural human style while locking protected items and verifying meaning.",
+  "browserslist": [
+    "defaults and fully supports es6-module",
+    "not dead"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",

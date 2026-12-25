@@ -31,7 +31,7 @@ const ExportBlockSchema = z.object({
 const ExportSchema = z.object({
   format: z.enum(["docx", "txt"]),
   filename: z.string().max(180).optional(),
-  blocks: z.array(ExportBlockSchema).min(1).max(500),
+  blocks: z.array(ExportBlockSchema).min(1).max(2000),
 });
 
 export async function POST(req: Request) {

@@ -24,17 +24,22 @@ const HEADING_MAP: Record<number, (typeof HeadingLevel)[keyof typeof HeadingLeve
   6: HeadingLevel.HEADING_6,
 };
 
-export async function exportBlocksToDocxBuffer(
+// Strip XML 1.0 illegal control characters so Word/Google Docs never reject the file.
+function sanitizeXmlText(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");
+}
+
+export function buildDocxDocument(
   blocks: ProcessedBlock[],
   title = "HumanizeDoc Export",
-): Promise<Buffer> {
+): Document {
   const children: Array<Paragraph | Table> = [];
   let orderedListInstance = 0;
   let inOrderedList = false;
 
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
-    const text = block.rewrittenText ?? block.originalText;
+    const text = sanitizeXmlText(block.rewrittenText ?? block.originalText ?? "");
     const rows = block.rewrittenRows ?? block.originalRows;
 
     if (block.type === "list_item" && block.ordered) {
@@ -108,13 +113,13 @@ export async function exportBlocksToDocxBuffer(
     }
 
     if (block.type === "table" && rows && rows.length > 0) {
-      const colCount = Math.max(...rows.map((r) => r.length));
-      const colWidthPct = Math.floor(100 / Math.max(1, colCount));
+      const colCount = Math.max(1, ...rows.map((r) => r.length));
+      const colWidthPct = Math.floor(100 / colCount);
 
       const tableRows = rows.map((row, rIdx) => {
         const isHeader = Boolean(block.hasHeaderRow && rIdx === 0);
         const cells = Array.from({ length: colCount }, (_, cIdx) => {
-          const cellText = row[cIdx] ?? "";
+          const cellText = sanitizeXmlText(row[cIdx] ?? "");
           return new TableCell({
             width: { size: colWidthPct, type: WidthType.PERCENTAGE },
             shading: isHeader
@@ -159,8 +164,8 @@ export async function exportBlocksToDocxBuffer(
     );
   }
 
-  const doc = new Document({
-    title,
+  return new Document({
+    title: sanitizeXmlText(title),
     creator: "HumanizeDoc",
     description: "Rewritten document exported by HumanizeDoc",
     numbering: {
@@ -188,7 +193,21 @@ export async function exportBlocksToDocxBuffer(
       },
     ],
   });
+}
 
+export async function exportBlocksToDocxBuffer(
+  blocks: ProcessedBlock[],
+  title = "HumanizeDoc Export",
+): Promise<Buffer> {
+  const doc = buildDocxDocument(blocks, title);
   const buffer = await Packer.toBuffer(doc);
   return Buffer.from(buffer);
+}
+
+export async function exportBlocksToDocxBlob(
+  blocks: ProcessedBlock[],
+  title = "HumanizeDoc Export",
+): Promise<Blob> {
+  const doc = buildDocxDocument(blocks, title);
+  return Packer.toBlob(doc);
 }

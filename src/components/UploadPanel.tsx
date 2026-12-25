@@ -248,7 +248,7 @@ export function UploadPanel({
             <Upload className="h-6 w-6 text-ink-muted" />
             <p className="mt-3 text-sm font-medium text-ink">
               {isParsing
-                ? "Extracting structure..."
+                ? "Reading & extracting structure in browser..."
                 : "Drop a .docx, .pdf, .txt, or .md file here"}
             </p>
             <p className="mt-1 text-xs text-ink-subtle">
