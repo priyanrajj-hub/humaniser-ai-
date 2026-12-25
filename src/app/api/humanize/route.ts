@@ -28,7 +28,7 @@ const BlockSchema = z.object({
 const HumanizeRequestSchema = z.object({
   blocks: z.array(BlockSchema).min(1).max(MAX_BLOCKS),
   tone: z.enum(["academic", "professional", "casual"]).default("academic"),
-  mode: z.enum(["standard", "deep_pivot"]).default("standard"),
+  mode: z.enum(["standard", "deep_pivot", "reconstruct"]).default("standard"),
   writingSample: z.string().max(4_000).optional(),
 });
 

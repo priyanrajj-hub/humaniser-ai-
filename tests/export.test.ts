@@ -1,5 +1,7 @@
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { exportBlocksToDocxBuffer } from "@/lib/export/docx-export";
+import { patchDocxInPlace } from "@/lib/export/docx-patch";
 import { exportBlocksToText } from "@/lib/export/text-export";
 import { parseDocument } from "@/lib/parsing";
 import { toInitialProcessedBlocks } from "@/lib/pipeline/orchestrator";
@@ -114,5 +116,39 @@ describe("export round-trip", () => {
     const ordered = reparsed.blocks.filter((b) => b.type === "list_item" && b.ordered);
     expect(ordered).toHaveLength(3);
     expect(ordered.map((b) => b.listIndex)).toEqual([1, 2, 3]);
+  });
+
+  it("patches .docx archives in place keeping embedded media images and <w:drawing> intact", async () => {
+    const parsed = await parseDocument(
+      Buffer.from("Heading One\n\nOriginal paragraph text here.\n\nUntouched closing line.", "utf8"),
+      "sample.txt",
+    );
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    const baseBuf = await exportBlocksToDocxBuffer(processed, "Image Preservation Test");
+
+    // Inject an embedded PNG + <w:drawing> into the base .docx archive
+    const zip = await JSZip.loadAsync(baseBuf);
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    zip.file("word/media/image1.png", fakePng);
+    const xml = await zip.file("word/document.xml")!.async("string");
+    const withDrawing = xml.replace(
+      "</w:body>",
+      '<w:p><w:r><w:drawing><wp:inline/></w:drawing></w:r></w:p></w:body>',
+    );
+    zip.file("word/document.xml", withDrawing);
+    const origWithMedia = await zip.generateAsync({ type: "uint8array" });
+
+    processed[1].rewrittenText = "Updated paragraph wording kept clean.";
+    const { bytes, patchedCount } = await patchDocxInPlace(origWithMedia, processed);
+    expect(patchedCount).toBe(1);
+
+    const outZip = await JSZip.loadAsync(bytes);
+    const media = await outZip.file("word/media/image1.png")?.async("uint8array");
+    expect(media).toEqual(fakePng);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain("<w:drawing>");
+    expect(outXml).toContain("Updated paragraph wording kept clean.");
+    expect(outXml).not.toContain("Original paragraph text here.");
+    expect(outXml).toContain("Untouched closing line.");
   });
 });

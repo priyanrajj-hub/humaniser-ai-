@@ -1,7 +1,9 @@
 import type { MeaningVerification, RewriteMode, Tone } from "@/lib/types";
 import {
+  buildDeconstructFactsPrompt,
   buildPivotToEnglishSystemPrompt,
   buildPivotToJapanesePrompt,
+  buildReconstructFromFactsSystemPrompt,
   buildRewriteSystemPrompt,
   buildRewriteUserPrompt,
   buildVerifySystemPrompt,
@@ -86,7 +88,44 @@ export async function rewriteProtectedUnits(params: {
   attempt: number;
 }): Promise<{ units: RewrittenUnit[]; mismatchError?: string }> {
   const expectedKeys = params.units.map((u) => u.key);
-  const usePivot = (params.mode ?? "standard") === "deep_pivot" && params.attempt === 1;
+  const mode = params.mode ?? "standard";
+  const usePivot = mode === "deep_pivot" && params.attempt === 1;
+  const useReconstruct = mode === "reconstruct" && params.attempt === 1;
+
+  if (useReconstruct) {
+    // Stage 1: Semantic deconstruction into neutral fact fragments (drops source syntax)
+    const factsRaw = await params.client.rewriteUnits({
+      systemPrompt: buildDeconstructFactsPrompt(),
+      userPrompt: JSON.stringify(
+        { units: params.units.map((u) => ({ key: u.key, text: u.protectedText })) },
+        null,
+        2,
+      ),
+      expectedKeys,
+      temperature: 0.2,
+    });
+    const factsAligned = alignUnits(factsRaw, expectedKeys);
+    if (!factsAligned.mismatchError) {
+      // Stage 2: Fresh prose reconstruction via secondary / cross-family model when configured
+      const freshRaw = await params.client.rewriteUnits({
+        systemPrompt: buildReconstructFromFactsSystemPrompt(params.tone, params.writingSample),
+        userPrompt: [
+          params.previousContext?.trim()
+            ? `PREVIOUS SECTION ENDING (read-only context — do not include):\n${params.previousContext.trim()}\n`
+            : "",
+          "WRITE FRESH NATURAL PROSE FOR EACH UNIT FROM THESE FACT NOTES (preserve every [[PREFIX_NNN]] placeholder verbatim):",
+          JSON.stringify({ units: factsAligned.units }, null, 2),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        expectedKeys,
+        preferredModel: PIVOT_RETURN_MODEL,
+        temperature: 0.85,
+      });
+      return alignUnits(freshRaw, expectedKeys);
+    }
+    // Fall through cleanly to direct rewrite if stage 1 keys mismatched.
+  }
 
   if (usePivot) {
     // Stage 1: EN -> Japanese pivot (breaks English LLM token curvature while keeping placeholders verbatim)
@@ -135,7 +174,8 @@ export async function rewriteProtectedUnits(params: {
     systemPrompt,
     userPrompt,
     expectedKeys,
-    preferredModel: params.mode === "deep_pivot" ? PIVOT_RETURN_MODEL : undefined,
+    preferredModel:
+      mode === "deep_pivot" || mode === "reconstruct" ? PIVOT_RETURN_MODEL : undefined,
     temperature: 0.75,
   });
 

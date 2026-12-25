@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildChunks } from "@/lib/chunking";
 import { parseFileInBrowser } from "@/lib/parsing/client-parser";
 import { tableToText } from "@/lib/parsing/text-parser";
@@ -72,6 +72,8 @@ export function HumanizeWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [showDiffHighlights, setShowDiffHighlights] = useState(true);
   const [regeneratingBlockId, setRegeneratingBlockId] = useState<string | null>(null);
+  const originalDocxBytesRef = useRef<ArrayBuffer | null>(null);
+  const [hasOriginalDocx, setHasOriginalDocx] = useState(false);
 
   const [progress, setProgress] = useState({
     completed: 0,
@@ -107,7 +109,11 @@ export function HumanizeWorkspace() {
     setIsParsing(true);
     setHasCompleted(false);
     try {
+      const isDocx = file.name.toLowerCase().endsWith(".docx");
+      const rawBytes = isDocx ? await file.arrayBuffer() : null;
       const doc = await parseFileInBrowser(file);
+      originalDocxBytesRef.current = rawBytes;
+      setHasOriginalDocx(Boolean(rawBytes));
       setParsedDoc(doc);
       setBlocks(toInitialBlocks(doc));
     } catch (err) {
@@ -124,6 +130,8 @@ export function HumanizeWorkspace() {
     try {
       const file = new File([text], "pasted-document.md", { type: "text/markdown" });
       const doc = await parseFileInBrowser(file);
+      originalDocxBytesRef.current = null;
+      setHasOriginalDocx(false);
       setParsedDoc(doc);
       setBlocks(toInitialBlocks(doc));
     } catch (err) {
@@ -134,6 +142,8 @@ export function HumanizeWorkspace() {
   };
 
   const handleClearDocument = () => {
+    originalDocxBytesRef.current = null;
+    setHasOriginalDocx(false);
     setParsedDoc(null);
     setBlocks([]);
     setHasCompleted(false);
@@ -197,8 +207,8 @@ export function HumanizeWorkspace() {
       retries: 0,
       flagged: 0,
       activeMessage:
-        mode === "deep_pivot"
-          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in Deep Pivot mode (${status.geminiModel} → JA → ${status.crossFamilyProvider && status.crossFamilyModel ? `${status.crossFamilyProvider}:${status.crossFamilyModel}` : "gemini-3.1-flash-lite"})...`
+        mode === "deep_pivot" || mode === "reconstruct"
+          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in ${mode === "deep_pivot" ? "Deep Pivot" : "Reconstruct"} mode (${status.geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${status.crossFamilyProvider && status.crossFamilyModel ? `${status.crossFamilyProvider}:${status.crossFamilyModel}` : "gemini-3.1-flash-lite"})...`
           : `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
     });
 
@@ -507,7 +517,13 @@ export function HumanizeWorkspace() {
                 Highlight changes
               </label>
             </div>
-            {parsedDoc && <ExportBar blocks={blocks} filename={parsedDoc.filename} />}
+            {parsedDoc && (
+              <ExportBar
+                blocks={blocks}
+                filename={parsedDoc.filename}
+                originalDocxBytes={hasOriginalDocx ? originalDocxBytesRef.current : null}
+              />
+            )}
           </div>
 
           <SideBySideDiff

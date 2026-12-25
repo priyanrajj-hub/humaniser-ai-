@@ -426,4 +426,56 @@ describe("rewrite and verification pipeline", () => {
     expect(summary.retriedChunks).toBe(1);
     expect(blocks[0].rewrittenText).not.toMatch(/resulting in/i);
   });
+
+  it("reconstruct mode extracts fact notes then writes fresh prose via gemini-3.1-flash-lite and collapses double periods", async () => {
+    const source = "The expected sum is N(N+1)/2. It overflows a 32-bit int from N = 46341.";
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "reconstruct.txt");
+
+    const calls: { systemPrompt: string; preferredModel?: string; temperature?: number }[] = [];
+    const mockClient: HumanizeLLMClient = {
+      modelName: "gemini-3.5-flash-lite",
+      async rewriteUnits({ systemPrompt, userPrompt, preferredModel, temperature }) {
+        calls.push({ systemPrompt, preferredModel, temperature });
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        if (calls.length === 1) {
+          expect(systemPrompt).toMatch(/atomic factual claims/i);
+          expect(temperature).toBe(0.2);
+          return payload.units.map((u) => ({ key: u.key, text: u.text }));
+        }
+        expect(preferredModel).toBe("gemini-3.1-flash-lite");
+        expect(temperature).toBe(0.85);
+        return payload.units.map((u) => {
+          const ph = u.text.match(/\[\[[^\]]+\]\]/g) ?? [];
+          // Intentionally emit a trailing double period after the formula placeholder
+          return {
+            key: u.key,
+            text: `Using ${ph[0]}.. A ${ph[1]} int overflows starting at ${ph[2]}.`,
+          };
+        });
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      mode: "reconstruct",
+      client: mockClient,
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(summary.okChunks).toBe(1);
+    expect(blocks[0].rewrittenText).toContain("N(N+1)/2.");
+    expect(blocks[0].rewrittenText).not.toContain("..");
+    expect(blocks[0].rewrittenText).toContain("46341");
+  });
 });

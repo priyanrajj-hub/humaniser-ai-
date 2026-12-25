@@ -164,7 +164,7 @@ export const PLACEHOLDER_PATTERNS: PatternSpec[] = [
   {
     kind: "equation",
     regex: () =>
-      /\b(?:O|Θ|Ω|Theta|Omega)\s*\(\s*[A-Za-z0-9\s+\-*/^.,]+\s*\)|\{[^{}\n]{1,120}\}|\b[A-Za-z_][A-Za-z0-9_]*\[[A-Za-z0-9_+\-*/\s]+\]|\b(?:[A-Za-z0-9.]+\s*\([^()\n]{1,40}\)\s*\/\s*[A-Za-z0-9.]+|\([A-Za-z0-9+\-*/\s]+\)\s*\/\s*\d+(?:\s*=\s*\d+(?:\.\d+)?)?|\d+(?:\.\d+)?(?:\s*[+\-*/×÷]\s*\d+(?:\.\d+)?)+\s*=\s*\d+(?:\.\d+)?|\b[A-Za-z]\s+mod\s+[A-Za-z0-9]+|\b[A-Za-z]\s*=\s*[A-Za-z]\s+mod\s+[A-Za-z0-9]+|\b[A-Za-z]\s*=\s*\d+(?:\.\d+)?)/g,
+      /\b(?:O|Θ|Ω|Theta|Omega)\s*\(\s*[A-Za-z0-9\s+\-*/^.,]+\s*\)|\{[^{}\n]{1,120}\}|\b[A-Za-z_][A-Za-z0-9_]*\[[A-Za-z0-9_+\-*/\s]+\]|\b(?:[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*\s*\([^()\n]{1,40}\)\s*\/\s*[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*|\([A-Za-z0-9+\-*/\s]+\)\s*\/\s*\d+(?:\s*=\s*\d+(?:\.\d+)?)?|\d+(?:\.\d+)?(?:\s*[+\-*/×÷]\s*\d+(?:\.\d+)?)+\s*=\s*\d+(?:\.\d+)?|\b[A-Za-z]\s+mod\s+[A-Za-z0-9]+|\b[A-Za-z]\s*=\s*[A-Za-z]\s+mod\s+[A-Za-z0-9]+|\b[A-Za-z]\s*=\s*\d+(?:\.\d+)?)/g,
   },
   // 9. Dates: ISO, DD-MM-YY(YY), DD/MM/YYYY, Month DD, YYYY, DD Month YYYY, academic ranges 2025-29
   {

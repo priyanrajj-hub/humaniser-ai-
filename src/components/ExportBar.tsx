@@ -8,6 +8,7 @@ import { exportBlocksToText } from "@/lib/export/text-export";
 interface ExportBarProps {
   blocks: ProcessedBlock[];
   filename: string;
+  originalDocxBytes?: ArrayBuffer | null;
 }
 
 function triggerBlobDownload(blob: Blob, downloadName: string): void {
@@ -36,7 +37,7 @@ function safeBaseName(filename: string): string {
   return stem || "document";
 }
 
-export function ExportBar({ blocks, filename }: ExportBarProps) {
+export function ExportBar({ blocks, filename, originalDocxBytes }: ExportBarProps) {
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<"docx" | "txt" | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -67,15 +68,23 @@ export function ExportBar({ blocks, filename }: ExportBarProps) {
         const content = exportBlocksToText(blocks);
         const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
         triggerBlobDownload(blob, outName);
+        setSavedNotice(`Saved ${outName}`);
+      } else if (originalDocxBytes && originalDocxBytes.byteLength > 0) {
+        // Patch the original .docx archive in place so all embedded images, logos,
+        // signatures, code screenshots, fonts, tables, margins, and page breaks stay intact.
+        const { patchDocxInPlaceBlob } = await import("@/lib/export/docx-patch");
+        const { blob, patchedCount } = await patchDocxInPlaceBlob(originalDocxBytes, blocks);
+        triggerBlobDownload(blob, outName);
+        setSavedNotice(`Saved ${outName} (${patchedCount} paragraphs updated, layout & images preserved)`);
       } else {
         // Generate .docx directly in the browser (lazy-loaded): instant, works offline,
         // strips XML-illegal control characters, and bypasses Vercel's 4.5 MB payload cap.
         const { exportBlocksToDocxBlob } = await import("@/lib/export/docx-export");
         const blob = await exportBlocksToDocxBlob(blocks, baseName);
         triggerBlobDownload(blob, outName);
+        setSavedNotice(`Saved ${outName}`);
       }
-      setSavedNotice(`Saved ${outName}`);
-      setTimeout(() => setSavedNotice(null), 4000);
+      setTimeout(() => setSavedNotice(null), 5000);
     } catch (err) {
       // Fallback to server route if browser docx generation hits an unexpected error
       try {
@@ -128,6 +137,11 @@ export function ExportBar({ blocks, filename }: ExportBarProps) {
         <Download className="h-3.5 w-3.5" />
         {exporting === "docx" ? "Building .docx..." : "Download .docx"}
       </button>
+      {originalDocxBytes && (
+        <span className="text-[11px] text-ink-subtle">
+          In-place .docx patch (preserves images &amp; layout)
+        </span>
+      )}
       {savedNotice && (
         <span aria-live="polite" className="text-xs font-medium text-accent">
           {savedNotice}

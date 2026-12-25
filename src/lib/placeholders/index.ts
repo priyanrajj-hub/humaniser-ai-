@@ -80,14 +80,18 @@ export function restorePlaceholders(
   text: string,
   entries: PlaceholderEntry[],
 ): string {
-  let restored = text;
-  // Restore longest tokens first just in case a prefix overlaps
-  const sorted = [...entries].sort((a, b) => b.token.length - a.token.length);
-  for (const entry of sorted) {
-    const re = new RegExp(escapeRegExp(entry.token), "g");
-    restored = restored.replace(re, () => entry.original);
-  }
-  return restored;
+  const restored = entries.length === 0 ? text : (() => {
+    let out = text;
+    // Restore longest tokens first just in case a prefix overlaps
+    const sorted = [...entries].sort((a, b) => b.token.length - a.token.length);
+    for (const entry of sorted) {
+      const re = new RegExp(escapeRegExp(entry.token), "g");
+      out = out.replace(re, () => entry.original);
+    }
+    return out;
+  })();
+  // Collapse accidental double period ("N(N+1)/2..") created around a restored token ending in ".", without altering ellipses ("...").
+  return restored.replace(/(?<!\.)\.\.(?!\.)/g, ".");
 }
 
 const PLURAL_TO_SINGULAR = new Map<string, string>([

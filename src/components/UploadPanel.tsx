@@ -68,12 +68,17 @@ const MODE_OPTIONS: { value: RewriteMode; label: string; desc: string }[] = [
   {
     value: "standard",
     label: "Standard",
-    desc: "Fast single-pass rewrite + meaning verification.",
+    desc: "Fast single-pass rewrite + verify.",
   },
   {
     value: "deep_pivot",
     label: "Deep Pivot",
-    desc: "EN → JA → EN across two models (slower; breaks single-model phrasing).",
+    desc: "EN → JA → EN across two models.",
+  },
+  {
+    value: "reconstruct",
+    label: "Reconstruct",
+    desc: "Facts → fresh prose (drops source syntax).",
   },
 ];
 
@@ -334,7 +339,7 @@ export function UploadPanel({
           </div>
           <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Rewrite mode</span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-1.5 grid grid-cols-3 gap-2">
               {MODE_OPTIONS.map((opt) => {
                 const selected = mode === opt.value;
                 return (
@@ -394,10 +399,10 @@ export function UploadPanel({
           />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">
-              {mode === "deep_pivot"
+              {mode === "deep_pivot" || mode === "reconstruct"
                 ? crossFamilyProvider && crossFamilyModel
-                  ? `Pipeline: ${geminiModel} → JA → ${crossFamilyProvider}:${crossFamilyModel}`
-                  : `Pipeline: ${geminiModel} → JA → gemini-3.1-flash-lite`
+                  ? `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${crossFamilyProvider}:${crossFamilyModel}`
+                  : `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → gemini-3.1-flash-lite`
                 : `Model: ${geminiModel}`}
               {!geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
             </span>

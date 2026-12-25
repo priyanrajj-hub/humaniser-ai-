@@ -19,7 +19,7 @@ const UnitSchema = z.object({
 const ChunkRequestSchema = z.object({
   units: z.array(UnitSchema).min(1).max(120),
   tone: z.enum(["academic", "professional", "casual"]).default("academic"),
-  mode: z.enum(["standard", "deep_pivot"]).default("standard"),
+  mode: z.enum(["standard", "deep_pivot", "reconstruct"]).default("standard"),
   writingSample: z.string().max(4_000).optional(),
   previousContext: z.string().max(1_000).optional(),
 });

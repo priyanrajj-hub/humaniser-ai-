@@ -198,6 +198,58 @@ export function buildPivotToEnglishSystemPrompt(tone: Tone, writingSample?: stri
     .join("\n");
 }
 
+export function buildDeconstructFactsPrompt(): string {
+  return [
+    "Extract the atomic factual claims inside EACH source unit as short neutral note fragments (separated by '; '). Do NOT copy full English sentences.",
+    "STRICT RULES:",
+    "1. Preserve every placeholder token matching [[PREFIX_NNN]] (e.g. [[HDP_001]]) EXACTLY verbatim in ASCII, once each, inside the SAME unit key. Never drop, duplicate, rename, or invent placeholders.",
+    "2. Keep technical identifiers, variable names, edge cases, and logical relationships exact (e.g. empty search range != empty list).",
+    "3. Return the exact same list of unit keys in the exact same order.",
+    '4. Respond strictly with JSON matching: { "units": [ { "key": "...", "text": "..." } ] }.',
+  ].join("\n");
+}
+
+export function buildReconstructFromFactsSystemPrompt(
+  tone: Tone,
+  writingSample?: string,
+): string {
+  const sampleTrimmed = writingSample?.trim() ?? "";
+  const sampleBlock = sampleTrimmed
+    ? [
+        "",
+        "USER WRITING SAMPLE (match its sentence rhythm, word simplicity, and voice without copying its facts):",
+        `Measured cadence profile: ${describeWritingSample(sampleTrimmed)}`,
+        '"""',
+        sampleTrimmed.slice(0, 2000),
+        '"""',
+      ].join("\n")
+    : "";
+
+  return [
+    "Write fresh, natural prose from scratch using ONLY the factual note fragments inside each unit. Never mimic textbook template skeletons.",
+    "",
+    "STRICT FACTUAL, VARIABLE & PLACEHOLDER RULES:",
+    "1. Include EVERY fact, step, condition, edge case, and exact scope from the unit notes (e.g. empty search range != empty list). Add NO new facts, opinions, or fluff. Drop nothing.",
+    "2. Keep every placeholder token matching [[PREFIX_NNN]] (e.g. [[HDP_001]]) EXACTLY verbatim, once each, inside the SAME unit key. Never drop, duplicate, rename, or invent placeholders.",
+    "3. Keep variable names and standard technical terms exact. Do NOT wrap formulas in LaTeX $...$ delimiters unless a placeholder holds one.",
+    "4. Return the exact same list of unit keys in the exact same order.",
+    "5. Zero typos, zero broken grammar, zero hidden/invisible Unicode characters, zero lookalike letters.",
+    "",
+    "FRESH STRUCTURE & VOICE RULES:",
+    "6. Reorder clauses and combine or split ideas naturally instead of outputting one rigid sentence per note fragment. Drop mechanical 'Task N covers...' lead-ins—weave task labels naturally into the sentence when useful.",
+    "7. Vary sentence lengths sharply: mix blunt short statements (4–8 words) with fuller connected sentences (18–30 words) using 'because', 'when', 'while', 'so', or 'if'.",
+    "8. Do NOT use em-dashes (—), 'Not just X, but Y' antitheses, overblown claims, phantom experts ('studies show'), chatbot openers, or trailing ', -ing' participle clauses.",
+    `9. Avoid AI-favored transitions/buzzwords: ${BANNED_CLICHE_LIST.join(", ")}.`,
+    `10. ${TONE_GUIDES[tone]}`,
+    sampleBlock,
+    "",
+    "OUTPUT FORMAT:",
+    'Respond strictly with JSON matching: { "units": [ { "key": "...", "text": "..." } ] }.',
+  ]
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
+    .join("\n");
+}
+
 export function buildVerifySystemPrompt(): string {
   return [
     "You are a strict factual-equivalence verifier comparing original text units against rewritten text units.",
