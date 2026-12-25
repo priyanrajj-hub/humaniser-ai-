@@ -135,16 +135,19 @@ export function findDroppedProtectedLiterals(
   const locked = lockPlaceholders(original);
   const dropped: string[] = [];
   const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const compact = (s: string) => s.replace(/\s*([,=+\-*/(){}\[\]])\s*/g, "$1").toLowerCase();
   const rewNorm = norm(rewritten);
   const rewLower = rewNorm.toLowerCase();
+  const rewCompact = compact(rewritten);
   for (const entry of locked.entries) {
     if (entry.kind === "quote" || entry.kind === "name") continue;
     const needle = norm(entry.original);
     if (!needle) continue;
-    if (entry.kind === "equation" && /^(?:O|o)\s*\(/.test(needle)) {
-      if (rewLower.includes(needle.toLowerCase())) continue;
-    }
     if (rewNorm.includes(needle)) continue;
+    if (entry.kind === "equation") {
+      if (rewLower.includes(needle.toLowerCase())) continue;
+      if (rewCompact.includes(compact(needle))) continue;
+    }
     dropped.push(needle);
   }
   return [...new Set(dropped)];
