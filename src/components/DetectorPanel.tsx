@@ -283,6 +283,8 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
             </p>
             <div className="flex items-center gap-2">
               <select
+                id="detector-provider"
+                name="detector-provider"
                 value={provider}
                 onChange={(e) => {
                   setProvider(e.target.value as DetectorProvider);

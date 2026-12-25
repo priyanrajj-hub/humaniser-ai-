@@ -5,7 +5,7 @@ import { buildChunks } from "@/lib/chunking";
 import { parseFileInBrowser } from "@/lib/parsing/client-parser";
 import { tableToText } from "@/lib/parsing/text-parser";
 import { lockUnitsPlaceholders } from "@/lib/placeholders";
-import { computeStyleMetrics } from "@/lib/style/metrics";
+import { computeStyleMetrics, evaluateStyleWarnings } from "@/lib/style/metrics";
 import { exportBlocksToText } from "@/lib/export/text-export";
 import type {
   DetectorStatus,
@@ -347,6 +347,7 @@ export function HumanizeWorkspace() {
   };
 
   const handleSaveEdit = (blockId: string, newText: string) => {
+    const nextWarnings = evaluateStyleWarnings(computeStyleMetrics(newText));
     setBlocks((prev) =>
       prev.map((b) =>
         b.id === blockId
@@ -355,6 +356,14 @@ export function HumanizeWorkspace() {
               rewrittenText: newText,
               status: "edited",
               flagReason: undefined,
+              verification: {
+                meaningPreserved: b.verification?.meaningPreserved ?? true,
+                droppedFacts: b.verification?.droppedFacts ?? [],
+                addedFacts: b.verification?.addedFacts ?? [],
+                alteredTerms: b.verification?.alteredTerms ?? [],
+                reason: "Manually edited.",
+                styleWarnings: nextWarnings,
+              },
             }
           : b,
       ),
@@ -368,8 +377,11 @@ export function HumanizeWorkspace() {
           ? {
               ...b,
               rewrittenText: b.originalText,
-              status: b.rewritable ? "edited" : "locked",
+              rewrittenRows: b.originalRows ? b.originalRows.map((r) => [...r]) : undefined,
+              status: b.rewritable ? "pending" : "locked",
+              attempts: 0,
               flagReason: undefined,
+              verification: undefined,
             }
           : b,
       ),
@@ -458,6 +470,8 @@ export function HumanizeWorkspace() {
               </h2>
               <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-muted">
                 <input
+                  id="highlight-changes"
+                  name="highlight-changes"
                   type="checkbox"
                   checked={showDiffHighlights}
                   onChange={(e) => setShowDiffHighlights(e.target.checked)}
@@ -481,7 +495,7 @@ export function HumanizeWorkspace() {
 
           <DetectorPanel
             status={status}
-            getText={() => exportBlocksToText(blocks)}
+            getText={() => collectProse(blocks, "rewritten") || exportBlocksToText(blocks)}
           />
         </div>
       )}

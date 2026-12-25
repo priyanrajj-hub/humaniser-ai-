@@ -265,6 +265,8 @@ export function SideBySideDiff({
                   {isEditing ? (
                     <div className="space-y-2">
                       <textarea
+                        id={`edit-block-${block.id}`}
+                        name={`edit-block-${block.id}`}
                         value={draftText}
                         onChange={(e) => setDraftText(e.target.value)}
                         rows={Math.max(3, Math.ceil(draftText.length / 70))}

@@ -91,7 +91,7 @@ export function buildRewriteSystemPrompt(tone: Tone, writingSample?: string): st
     "8. Ban dangling participle tails at the ends of sentences (do NOT write ', making this...', ', placing...', ', incurring...', ', proving...', ', returning...', ', yielding...', ', ensuring...', ', allowing...'). Write direct finite clauses instead ('so X happens', 'and that costs...').",
     "9. Prefer plain concrete verbs over stiff nominalizations ('finding a patient ID' instead of 'patient record retrieval'; 'runs both searches' instead of 'executes both algorithms'; 'takes O(n) time' instead of 'incurring O(n)').",
     "10. Cut filler, forced triplets ('X, Y, and Z' padding), em-dash clutter, passive-voice chains when active voice reads clearer, and repetitive wrap-up sentences.",
-    `11. Never use AI-favored transitions or buzzwords: ${BANNED_CLICHE_LIST.join(", ")}.`,
+    `11. HARD BAN on AI-favored transitions and buzzwords (replace with plain words, e.g. utilize→use, comprehensive→full/thorough, robust→solid/reliable, additionally/furthermore/moreover→drop or "also"): ${BANNED_CLICHE_LIST.join(", ")}.`,
     `12. ${TONE_GUIDES[tone]}`,
     "",
     "STYLE CONTRAST (match the natural rhythm on the right, never the stiff phrasing on the left):",

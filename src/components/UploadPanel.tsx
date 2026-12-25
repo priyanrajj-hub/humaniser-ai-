@@ -39,6 +39,10 @@ const TONE_OPTIONS: { value: Tone; label: string; desc: string }[] = [
   },
 ];
 
+function plural(count: number, singular: string): string {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -152,11 +156,11 @@ export function UploadPanel({
                 <p className="text-sm font-medium text-ink">{parsedDoc.filename}</p>
                 <p className="mt-1 text-xs text-ink-muted">
                   {parsedDoc.wordCount.toLocaleString()} words · {parsedDoc.blocks.length} blocks
-                  {parsedDoc.pageCount ? ` · ${parsedDoc.pageCount} page${parsedDoc.pageCount > 1 ? "s" : ""}` : ""}
-                  {headingCount > 0 ? ` · ${headingCount} headings` : ""}
-                  {listCount > 0 ? ` · ${listCount} list items` : ""}
-                  {tableCount > 0 ? ` · ${tableCount} tables` : ""}
-                  {codeCount > 0 ? ` · ${codeCount} code blocks (locked)` : ""}
+                  {parsedDoc.pageCount ? ` · ${plural(parsedDoc.pageCount, "page")}` : ""}
+                  {headingCount > 0 ? ` · ${plural(headingCount, "heading")}` : ""}
+                  {listCount > 0 ? ` · ${plural(listCount, "list item")}` : ""}
+                  {tableCount > 0 ? ` · ${plural(tableCount, "table")}` : ""}
+                  {codeCount > 0 ? ` · ${plural(codeCount, "code block")} (locked)` : ""}
                 </p>
                 {parsedDoc.warnings.length > 0 && (
                   <p className="mt-1 text-xs text-warn-ink">
@@ -178,6 +182,8 @@ export function UploadPanel({
         ) : pasteMode ? (
           <div className="space-y-3">
             <textarea
+              id="paste-source-text"
+              name="paste-source-text"
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               rows={8}
@@ -227,6 +233,8 @@ export function UploadPanel({
             }`}
           >
             <input
+              id="source-file-upload"
+              name="source-file-upload"
               ref={inputRef}
               type="file"
               accept=".docx,.pdf,.txt,.md"
@@ -302,6 +310,8 @@ export function UploadPanel({
             Paste 1–2 paragraphs of your own writing so rewrites match your rhythm and phrasing without copying facts.
           </p>
           <textarea
+            id="writing-sample"
+            name="writing-sample"
             value={writingSample}
             onChange={(e) => onWritingSampleChange(e.target.value)}
             disabled={isRunning}
