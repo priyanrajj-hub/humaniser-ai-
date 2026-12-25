@@ -4,14 +4,15 @@ import type {
   DetectorSentenceScore,
   DetectorStatus,
 } from "@/lib/types";
-import { getDefaultGeminiModel } from "@/lib/llm/gemini";
+import { getDefaultGeminiModel, getGeminiApiKeys } from "@/lib/llm/gemini";
 import { sanitizeErrorMessage } from "@/lib/security";
 
 export function getDetectorStatus(): DetectorStatus {
   return {
     gptzero: Boolean(process.env.GPTZERO_API_KEY?.trim()),
     sapling: Boolean(process.env.SAPLING_API_KEY?.trim()),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    geminiConfigured:
+      getGeminiApiKeys().length > 0 || Boolean(process.env.OPENAI_API_KEY?.trim()),
     geminiModel: getDefaultGeminiModel(),
   };
 }

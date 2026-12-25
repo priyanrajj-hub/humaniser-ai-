@@ -11,6 +11,7 @@ import { RequestQueue, isRateLimitOrTransientError } from "./queue";
 // on the free tier; override via GEMINI_MODEL (e.g., gemini-3.8-flash or gemini-3.6-flash).
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
+export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 
 export function getDefaultGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
@@ -18,6 +19,22 @@ export function getDefaultGeminiModel(): string {
 
 export function getVerifyGeminiModel(): string {
   return process.env.GEMINI_VERIFY_MODEL?.trim() || getDefaultGeminiModel();
+}
+
+export function getGeminiApiKeys(): string[] {
+  const candidates: string[] = [];
+  if (process.env.GEMINI_API_KEYS?.trim()) {
+    candidates.push(
+      ...process.env.GEMINI_API_KEYS.split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+    );
+  }
+  for (const name of ["GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3"]) {
+    const val = process.env[name]?.trim();
+    if (val) candidates.push(val);
+  }
+  return [...new Set(candidates)];
 }
 
 export function getFallbackGeminiModels(primary: string): string[] {
@@ -106,8 +123,7 @@ function parseEnvInt(name: string, fallback: number, min: number): number {
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      const err = new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s (DEADLINE_EXCEEDED)`);
-      reject(err);
+      reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s (DEADLINE_EXCEEDED)`));
     }, timeoutMs);
     promise
       .then((val) => {
@@ -122,84 +138,169 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
 }
 
 let sharedQueue: RequestQueue | null = null;
+let keyCursor = 0;
 
 function getSharedQueue(): RequestQueue {
   if (!sharedQueue) {
     sharedQueue = new RequestQueue({
       concurrency: parseEnvInt("GEMINI_MAX_CONCURRENCY", 1, 1),
       minIntervalMs: parseEnvInt("GEMINI_MIN_INTERVAL_MS", 500, 0),
-      // Keep per-model transient retries tight because we also cascade to fallback free-tier models.
-      maxRetries: parseEnvInt("GEMINI_MAX_RETRIES", 2, 0),
-      baseDelayMs: 900,
-      maxDelayMs: 6000,
+      // Keep per-attempt retries low because we also rotate across keys and fallback models.
+      maxRetries: parseEnvInt("GEMINI_MAX_RETRIES", 1, 0),
+      baseDelayMs: 800,
+      maxDelayMs: 4000,
     });
   }
   return sharedQueue;
 }
 
+async function callOpenAiFallback(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  contents: string;
+  temperature: number;
+  timeoutMs: number;
+}): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs);
+  try {
+    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        temperature: params.temperature,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: params.systemInstruction },
+          { role: "user", content: params.contents },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      throw new Error(`OpenAI HTTP ${resp.status}: ${sanitizeErrorMessage(body).slice(0, 140)}`);
+    }
+
+    const data = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    if (!content || !content.trim()) {
+      throw new Error("OpenAI returned an empty response.");
+    }
+    return content;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function generateWithFallback(params: {
-  ai: GoogleGenAI;
+  clients: GoogleGenAI[];
   queue: RequestQueue;
   primaryModel: string;
   fallbackModels: string[];
+  openaiApiKey?: string;
+  openaiModel: string;
   contents: string;
   systemInstruction: string;
   temperature: number;
   responseJsonSchema: unknown;
   timeoutMs: number;
 }): Promise<{ text: string; usedModel: string }> {
-  const candidates = [params.primaryModel, ...params.fallbackModels];
+  const modelCandidates = [params.primaryModel, ...params.fallbackModels];
   let lastErr: unknown;
 
-  for (let i = 0; i < candidates.length; i++) {
-    const model = candidates[i];
-    try {
-      const text = await params.queue.enqueue(async () => {
-        const response = await withTimeout(
-          params.ai.models.generateContent({
-            model,
-            contents: params.contents,
-            config: {
-              systemInstruction: params.systemInstruction,
-              temperature: params.temperature,
-              responseMimeType: "application/json",
-              responseJsonSchema: params.responseJsonSchema,
-              // gemini-3.8-flash supports LOW / MEDIUM / HIGH (MINIMAL returns an error).
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          }),
-          params.timeoutMs,
-          `Gemini (${model})`,
-        );
+  // Rotate starting key so traffic spreads evenly across configured Gemini keys
+  const startKey = params.clients.length > 0 ? keyCursor % params.clients.length : 0;
+  keyCursor += 1;
 
-        if (!response.text || !response.text.trim()) {
-          throw new Error(`Gemini (${model}) returned an empty response.`);
+  for (let mIdx = 0; mIdx < modelCandidates.length; mIdx++) {
+    const model = modelCandidates[mIdx];
+    for (let offset = 0; offset < params.clients.length; offset++) {
+      const ai = params.clients[(startKey + offset) % params.clients.length];
+      try {
+        const text = await params.queue.enqueue(async () => {
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: params.contents,
+              config: {
+                systemInstruction: params.systemInstruction,
+                temperature: params.temperature,
+                responseMimeType: "application/json",
+                responseJsonSchema: params.responseJsonSchema,
+                // gemini-3.8-flash supports LOW / MEDIUM / HIGH (MINIMAL returns an error).
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              },
+            }),
+            params.timeoutMs,
+            `Gemini (${model})`,
+          );
+
+          if (!response.text || !response.text.trim()) {
+            throw new Error(`Gemini (${model}) returned an empty response.`);
+          }
+          return response.text;
+        });
+        return { text, usedModel: model };
+      } catch (err) {
+        lastErr = err;
+        const hasMoreGeminiAttempts =
+          offset < params.clients.length - 1 || mIdx < modelCandidates.length - 1;
+        const canRetryNext = isRateLimitOrTransientError(err);
+        if (!canRetryNext && !params.openaiApiKey) {
+          throw new Error(sanitizeErrorMessage(err, "Gemini request failed."));
         }
-        return response.text;
-      });
-      return { text, usedModel: model };
-    } catch (err) {
-      lastErr = err;
-      const canFallback = i < candidates.length - 1 && isRateLimitOrTransientError(err);
-      if (!canFallback) {
-        throw new Error(sanitizeErrorMessage(err, "Gemini request failed."));
+        if (!hasMoreGeminiAttempts && !params.openaiApiKey) {
+          throw new Error(sanitizeErrorMessage(err, "All configured Gemini models/keys failed."));
+        }
       }
     }
   }
 
-  throw new Error(sanitizeErrorMessage(lastErr, "All configured Gemini models failed."));
+  if (params.openaiApiKey) {
+    try {
+      const text = await callOpenAiFallback({
+        apiKey: params.openaiApiKey,
+        model: params.openaiModel,
+        systemInstruction: params.systemInstruction,
+        contents: params.contents,
+        temperature: params.temperature,
+        timeoutMs: params.timeoutMs,
+      });
+      return { text, usedModel: params.openaiModel };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw new Error(sanitizeErrorMessage(lastErr, "All configured LLM providers failed."));
 }
 
 export function createGeminiClient(options?: {
   apiKey?: string;
+  apiKeys?: string[];
   model?: string;
   verifyModel?: string;
   fallbackModels?: string[];
+  openaiApiKey?: string;
+  openaiModel?: string;
   queue?: RequestQueue;
   timeoutMs?: number;
 }): HumanizeLLMClient {
-  const apiKey = options?.apiKey ?? process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  const keys =
+    options?.apiKeys ??
+    (options?.apiKey ? [options.apiKey] : getGeminiApiKeys());
+  const openaiApiKey = options?.openaiApiKey ?? process.env.OPENAI_API_KEY?.trim();
+
+  if (keys.length === 0 && !openaiApiKey) {
     throw new Error(
       "GEMINI_API_KEY is not configured. Add it to .env.local (or Vercel environment variables) and restart the server.",
     );
@@ -209,19 +310,22 @@ export function createGeminiClient(options?: {
   const verifyModel = options?.verifyModel ?? getVerifyGeminiModel();
   const fallbackModels = options?.fallbackModels ?? getFallbackGeminiModels(model);
   const verifyFallbacks = options?.fallbackModels ?? getFallbackGeminiModels(verifyModel);
+  const openaiModel = options?.openaiModel ?? (process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL);
   const queue = options?.queue ?? getSharedQueue();
   const timeoutMs = options?.timeoutMs ?? 20000;
-  const ai = new GoogleGenAI({ apiKey });
+  const clients = keys.map((apiKey) => new GoogleGenAI({ apiKey }));
 
   return {
-    modelName: model,
+    modelName: keys.length > 0 ? model : openaiModel,
 
     async rewriteUnits({ systemPrompt, userPrompt }): Promise<RewrittenUnit[]> {
       const { text } = await generateWithFallback({
-        ai,
+        clients,
         queue,
         primaryModel: model,
         fallbackModels,
+        openaiApiKey,
+        openaiModel,
         contents: userPrompt,
         systemInstruction: systemPrompt,
         temperature: 0.85,
@@ -234,10 +338,12 @@ export function createGeminiClient(options?: {
 
     async verifyMeaning({ systemPrompt, userPrompt }): Promise<MeaningVerification> {
       const { text } = await generateWithFallback({
-        ai,
+        clients,
         queue,
         primaryModel: verifyModel,
         fallbackModels: verifyFallbacks,
+        openaiApiKey,
+        openaiModel,
         contents: userPrompt,
         systemInstruction: systemPrompt,
         temperature: 0.0,

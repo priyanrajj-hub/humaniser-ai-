@@ -7,6 +7,7 @@ import {
   validateFileMagicBytes,
 } from "@/lib/security";
 import { runLocalStyleAudit } from "@/lib/style/sentence-audit";
+import { getGeminiApiKeys } from "@/lib/llm/gemini";
 import { parseDocument } from "@/lib/parsing";
 
 describe("security hardening", () => {
@@ -16,11 +17,12 @@ describe("security hardening", () => {
 
   it("redacts API keys and bearer tokens from error messages", () => {
     const err = new Error(
-      "Upstream failed with AQ.Ab8RN6FAKEKEY1234567890 and AIzaSyA1234567890123456789012345 and Bearer eyJhbGciOiJIUzI1NiJ9.secret",
+      "Upstream failed with AQ.Ab8RN6FAKEKEY1234567890 and AIzaSyA1234567890123456789012345 and sk-proj-FAKEOPENAIKEY123456789012345 and Bearer eyJhbGciOiJIUzI1NiJ9.secret",
     );
     const clean = sanitizeErrorMessage(err);
     expect(clean).not.toContain("AQ.Ab8RN6FAKEKEY");
     expect(clean).not.toContain("AIzaSyA1234567890");
+    expect(clean).not.toContain("sk-proj-FAKEOPENAIKEY");
     expect(clean).not.toContain("eyJhbGciOiJIUzI1NiJ9");
     expect(clean).toContain("[REDACTED_KEY]");
     expect(clean).toContain("Bearer [REDACTED]");
@@ -80,5 +82,24 @@ describe("free local style audit", () => {
     expect(audit.sentences[0].severity).toBe("strong");
     expect(audit.sentences[0].reasons.join(" ")).toMatch(/utilizes|furthermore|robust/i);
     expect(audit.summaryNote).toMatch(/not a detector percentage/i);
+  });
+
+  it("collects and deduplicates multiple configured Gemini API keys", () => {
+    const prev1 = process.env.GEMINI_API_KEY;
+    const prev2 = process.env.GEMINI_API_KEY_2;
+    const prevList = process.env.GEMINI_API_KEYS;
+    try {
+      process.env.GEMINI_API_KEY = "key-alpha";
+      process.env.GEMINI_API_KEY_2 = "key-beta";
+      process.env.GEMINI_API_KEYS = "key-beta, key-gamma";
+      expect(getGeminiApiKeys()).toEqual(["key-beta", "key-gamma", "key-alpha"]);
+    } finally {
+      if (prev1 === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prev1;
+      if (prev2 === undefined) delete process.env.GEMINI_API_KEY_2;
+      else process.env.GEMINI_API_KEY_2 = prev2;
+      if (prevList === undefined) delete process.env.GEMINI_API_KEYS;
+      else process.env.GEMINI_API_KEYS = prevList;
+    }
   });
 });

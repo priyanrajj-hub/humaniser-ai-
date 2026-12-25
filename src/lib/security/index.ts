@@ -1,6 +1,7 @@
 const SECRET_PATTERNS = [
   /AQ\.[A-Za-z0-9._-]{12,}/g,
   /AIza[0-9A-Za-z_-]{20,}/g,
+  /sk-(?:proj-)?[A-Za-z0-9_-]{20,}/g,
   /(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi,
   /((?:api[_-]?key|key|token)\s*[:=]\s*["']?)[A-Za-z0-9._-]{12,}/gi,
 ];
@@ -10,8 +11,9 @@ export function sanitizeErrorMessage(err: unknown, fallback = "Request failed.")
   let cleaned = raw.replace(/[\r\n]+/g, " ").trim();
   cleaned = cleaned.replace(SECRET_PATTERNS[0], "[REDACTED_KEY]");
   cleaned = cleaned.replace(SECRET_PATTERNS[1], "[REDACTED_KEY]");
-  cleaned = cleaned.replace(SECRET_PATTERNS[2], "$1[REDACTED]");
+  cleaned = cleaned.replace(SECRET_PATTERNS[2], "[REDACTED_KEY]");
   cleaned = cleaned.replace(SECRET_PATTERNS[3], "$1[REDACTED]");
+  cleaned = cleaned.replace(SECRET_PATTERNS[4], "$1[REDACTED]");
   return cleaned.slice(0, 320) || fallback;
 }
 
