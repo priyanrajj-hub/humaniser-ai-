@@ -156,6 +156,15 @@ export const PLACEHOLDER_PATTERNS: PatternSpec[] = [
     kind: "quote",
     regex: () => /"[^"\n]{2,240}"|“[^”\n]{2,240}”/g,
   },
+  // 7b. Leading task/step colon labels (e.g., "Task 5 (maximum and minimum):",
+  //     "Task 1 and 2 (prefix array):", "Task 5, empty input:") so the LLM never
+  //     mangles them into "Maximum and minimum for 5:" or "Displaying 5:".
+  {
+    kind: "id",
+    regex: () =>
+      /^(?:Tasks?\s+\d+(?:\s*(?:and|&|,)\s*\d+)*(?:\s*\([^)\n]{1,60}\))?(?:\s*,\s*[^:\n]{1,35})?\s*:)/g,
+    accept: (match) => match.index === 0,
+  },
   // 8. Code-like expressions & equations in plain text:
   //    - Big-O notation: O(1), O(n), O(log n), O(n log n), O(n^2), Theta(...), Omega(...)
   //    - Brace arrays/sets: {1025, 1040, 1080}

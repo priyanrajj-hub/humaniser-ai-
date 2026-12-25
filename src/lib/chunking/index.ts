@@ -5,6 +5,7 @@ import { extractRewriteUnits } from "@/lib/parsing/serialize";
 export interface ChunkOptions {
   minWords?: number;
   maxWords?: number;
+  maxUnits?: number;
   contextWords?: number;
 }
 
@@ -34,12 +35,14 @@ export function extractTrailingContext(text: string, maxWords = 55): string {
 }
 
 /**
- * Split rewrite units by section into chunks targeting 300–500 words.
- * Small adjacent sections are merged only when their combined size stays <= maxWords.
+ * Split rewrite units by section into chunks sized safely for serverless
+ * timeouts (default 180–350 words, max 24 units per chunk).
+ * Small adjacent sections are merged only when both limits stay respected.
  */
 export function buildChunks(blocks: DocBlock[], options?: ChunkOptions): Chunk[] {
-  const minWords = options?.minWords ?? 300;
-  const maxWords = options?.maxWords ?? 500;
+  const minWords = options?.minWords ?? 180;
+  const maxWords = options?.maxWords ?? 350;
+  const maxUnits = options?.maxUnits ?? 24;
   const contextWords = options?.contextWords ?? 55;
 
   const blockSection = new Map<string, number>();
@@ -72,20 +75,24 @@ export function buildChunks(blocks: DocBlock[], options?: ChunkOptions): Chunk[]
     if (
       prev &&
       (prev.wordCount < minWords || group.wordCount < minWords) &&
-      prev.wordCount + group.wordCount <= maxWords
+      prev.wordCount + group.wordCount <= maxWords &&
+      prev.units.length + group.units.length <= maxUnits
     ) {
       prev.units.push(...group.units);
       prev.wordCount += group.wordCount;
       continue;
     }
 
-    // Split this section into <= maxWords slices
+    // Split this section into <= maxWords and <= maxUnits slices
     let currentUnits: RewriteUnit[] = [];
     let currentWords = 0;
 
     for (const unit of group.units) {
       const wc = countWords(unit.text);
-      if (currentUnits.length > 0 && currentWords + wc > maxWords) {
+      if (
+        currentUnits.length > 0 &&
+        (currentWords + wc > maxWords || currentUnits.length >= maxUnits)
+      ) {
         rawChunks.push({
           sectionIndex: group.sectionIndex,
           units: currentUnits,
@@ -108,11 +115,15 @@ export function buildChunks(blocks: DocBlock[], options?: ChunkOptions): Chunk[]
     }
   }
 
-  // Final pass: if trailing chunk is tiny and fits into previous within maxWords, merge
+  // Final pass: if trailing chunk is tiny and fits into previous within limits, merge
   if (rawChunks.length >= 2) {
     const last = rawChunks[rawChunks.length - 1];
     const prev = rawChunks[rawChunks.length - 2];
-    if (last.wordCount < minWords && prev.wordCount + last.wordCount <= maxWords) {
+    if (
+      last.wordCount < minWords &&
+      prev.wordCount + last.wordCount <= maxWords &&
+      prev.units.length + last.units.length <= maxUnits
+    ) {
       prev.units.push(...last.units);
       prev.wordCount += last.wordCount;
       rawChunks.pop();

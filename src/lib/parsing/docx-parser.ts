@@ -1,7 +1,13 @@
 import mammoth from "mammoth";
 import { parse as parseHtml, type HTMLElement, type Node, NodeType } from "node-html-parser";
 import type { DocBlock } from "@/lib/types";
-import { makeBlockId, shouldRewriteTableCell, tableToText } from "./text-parser";
+import {
+  isImplicitDocxSection,
+  isMetadataOrLabelParagraph,
+  makeBlockId,
+  shouldRewriteTableCell,
+  tableToText,
+} from "./text-parser";
 
 function normalizeText(value: string): string {
   return value.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
@@ -225,10 +231,13 @@ export function parseDocxHtml(
     if (tag === "p" || tag === "blockquote") {
       const text = normalizeText(getInlineText(el));
       if (text) {
+        if (isImplicitDocxSection(text) && blocks.length > 0) {
+          sectionIndex += 1;
+        }
         pushBlock({
           type: "paragraph",
           text,
-          rewritable: true,
+          rewritable: !isMetadataOrLabelParagraph(text),
         });
       }
       return;

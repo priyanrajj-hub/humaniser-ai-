@@ -63,6 +63,14 @@ const AI_CLICHES = [
   "synergy",
   "holistic",
   "navigate the complexities",
+  "yields",
+  "incurs",
+  "incurring",
+  "executes",
+  "excels",
+  "outperforms",
+  "regarding",
+  "confirmed absent",
 ];
 
 const ABBREVIATIONS = new Set([

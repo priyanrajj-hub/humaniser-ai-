@@ -3,6 +3,7 @@ import {
   lockPlaceholders,
   lockUnitsPlaceholders,
   restorePlaceholders,
+  stripInjectedEmDashes,
   validateAndRestorePlaceholders,
 } from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
@@ -142,5 +143,26 @@ describe("placeholder locking and restoration", () => {
     expect(warnings.length).toBeGreaterThanOrEqual(1);
     expect(metrics.burstinessCV).toBeLessThan(0.35);
     expect(metrics.fleschReadingEase).toBeTypeOf("number");
+  });
+
+  it("locks leading Task N (...): labels verbatim and strips only injected em-dashes", () => {
+    const src = "Task 5 (maximum and minimum): The highest sale is 200 on day 4.";
+    const locked = lockPlaceholders(src);
+    expect(locked.entries[0]?.original).toBe("Task 5 (maximum and minimum):");
+    expect(locked.protectedText.startsWith(locked.entries[0].token)).toBe(true);
+    expect(restorePlaceholders(locked.protectedText, locked.entries)).toBe(src);
+
+    // Paired & single injected em-dashes are normalized when source has none
+    expect(
+      stripInjectedEmDashes(
+        "I search in two ways—sequentially and by halving—to count checks.",
+        "I search in two ways, sequentially and by halving.",
+      ),
+    ).toBe("I search in two ways, sequentially and by halving, to count checks.");
+
+    // Source em-dashes are left intact
+    expect(
+      stripInjectedEmDashes("Fast—very fast—search.", "Fast—very fast—search."),
+    ).toBe("Fast—very fast—search.");
   });
 });

@@ -94,6 +94,21 @@ export function restorePlaceholders(
   return restored.replace(/(?<!\.)\.\.(?!\.)/g, ".");
 }
 
+/**
+ * Replaces em-dashes injected by the LLM when the source unit contained none,
+ * running BEFORE placeholder restoration so locked quotes/code are never touched.
+ */
+export function stripInjectedEmDashes(candidate: string, source: string): string {
+  if (!candidate.includes("—") || source.includes("—")) return candidate;
+  let out = candidate.replace(
+    /([^\s—,;:(])\s*—\s*([^—\n]{1,120}?)\s*—\s*([^\s—.,;:!?)])/g,
+    "$1, $2, $3",
+  );
+  out = out.replace(/\s*—\s*/g, ", ");
+  out = out.replace(/,\s*,+/g, ",").replace(/,\s*([.;:!?])/g, "$1");
+  return out;
+}
+
 const PLURAL_TO_SINGULAR = new Map<string, string>([
   ["checks", "check"],
   ["steps", "step"],

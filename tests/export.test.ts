@@ -151,4 +151,33 @@ describe("export round-trip", () => {
     expect(outXml).not.toContain("Original paragraph text here.");
     expect(outXml).toContain("Untouched closing line.");
   });
+
+  it("preserves mixed bold prefix + normal body run styling during in-place .docx patching", async () => {
+    const parsed = await parseDocument(
+      Buffer.from("Task 1 (search): Old body wording stays simple.", "utf8"),
+      "mixed.txt",
+    );
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    const baseBuf = await exportBlocksToDocxBuffer(processed, "Mixed Run Test");
+
+    const zip = await JSZip.loadAsync(baseBuf);
+    const xml = await zip.file("word/document.xml")!.async("string");
+    const mixedXml = xml.replace(
+      /<w:p\b[\s\S]*?<\/w:p>/,
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Task 1 (search): </w:t></w:r><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">Old body wording stays simple.</w:t></w:r></w:p>',
+    );
+    zip.file("word/document.xml", mixedXml);
+    const origMixed = await zip.generateAsync({ type: "uint8array" });
+
+    processed[0].rewrittenText = "Task 1 (search): New body wording reads cleanly.";
+    const { bytes, patchedCount } = await patchDocxInPlace(origMixed, processed);
+    expect(patchedCount).toBe(1);
+
+    const outZip = await JSZip.loadAsync(bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain('<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Task 1 (search): </w:t>');
+    expect(outXml).toContain(
+      '<w:rPr><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">New body wording reads cleanly.</w:t>',
+    );
+  });
 });

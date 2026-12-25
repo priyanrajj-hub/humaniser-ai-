@@ -72,19 +72,49 @@ function replaceParagraphRuns(pXml: string, nextText: string): string | null {
   const pPrMatch = inner.match(/<w:pPr\b[\s\S]*?<\/w:pPr>/);
   const pPr = pPrMatch ? pPrMatch[0] : "";
 
-  // Prefer the formatting of the first run that actually carries <w:t> text
-  let rPr = "";
+  // Collect <w:t> runs with their <w:rPr> so mixed prefix+body formatting (e.g., bold
+  // "Task 1: " followed by normal text) stays intact when the prefix is unchanged.
+  const textRuns: { rPr: string; text: string }[] = [];
   const runRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g;
   let rMatch: RegExpExecArray | null;
   while ((rMatch = runRe.exec(inner)) !== null) {
-    if (/<w:t\b/.test(rMatch[1])) {
-      const styleMatch = rMatch[1].match(/<w:rPr\b[\s\S]*?<\/w:rPr>/);
-      if (styleMatch) rPr = styleMatch[0];
-      break;
+    if (!/<w:t\b/.test(rMatch[1])) continue;
+    const styleMatch = rMatch[1].match(/<w:rPr\b[\s\S]*?<\/w:rPr>/);
+    const rPr = styleMatch ? styleMatch[0] : "";
+    const parts: string[] = [];
+    const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+    let tMatch: RegExpExecArray | null;
+    while ((tMatch = tRe.exec(rMatch[1])) !== null) {
+      parts.push(decodeXmlEntities(tMatch[1]));
+    }
+    textRuns.push({ rPr, text: parts.join("") });
+  }
+
+  const firstRpr = textRuns[0]?.rPr ?? "";
+  if (textRuns.length >= 2 && textRuns[0].text.length > 0 && textRuns[0].rPr !== textRuns[1].rPr) {
+    const prefix = textRuns[0].text;
+    const prefixTrim = prefix.trimEnd();
+    if (nextText.startsWith(prefix)) {
+      const rest = nextText.slice(prefix.length);
+      const runs =
+        `<w:r>${firstRpr}<w:t xml:space="preserve">${escapeXml(prefix)}</w:t></w:r>` +
+        (rest
+          ? `<w:r>${textRuns[1].rPr}<w:t xml:space="preserve">${escapeXml(rest)}</w:t></w:r>`
+          : "");
+      return `${openTag}${pPr}${runs}</w:p>`;
+    }
+    if (prefixTrim.length > 0 && nextText.startsWith(prefixTrim)) {
+      const rest = nextText.slice(prefixTrim.length);
+      const runs =
+        `<w:r>${firstRpr}<w:t xml:space="preserve">${escapeXml(prefixTrim)}</w:t></w:r>` +
+        (rest
+          ? `<w:r>${textRuns[1].rPr}<w:t xml:space="preserve">${escapeXml(rest)}</w:t></w:r>`
+          : "");
+      return `${openTag}${pPr}${runs}</w:p>`;
     }
   }
 
-  const newRun = `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(nextText)}</w:t></w:r>`;
+  const newRun = `<w:r>${firstRpr}<w:t xml:space="preserve">${escapeXml(nextText)}</w:t></w:r>`;
   return `${openTag}${pPr}${newRun}</w:p>`;
 }
 

@@ -73,9 +73,10 @@ export function ExportBar({ blocks, filename, originalDocxBytes }: ExportBarProp
         // Patch the original .docx archive in place so all embedded images, logos,
         // signatures, code screenshots, fonts, tables, margins, and page breaks stay intact.
         const { patchDocxInPlaceBlob } = await import("@/lib/export/docx-patch");
-        const { blob, patchedCount } = await patchDocxInPlaceBlob(originalDocxBytes, blocks);
+        const { blob, patchedCount, skippedCount } = await patchDocxInPlaceBlob(originalDocxBytes, blocks);
         triggerBlobDownload(blob, outName);
-        setSavedNotice(`Saved ${outName} (${patchedCount} paragraphs updated, layout & images preserved)`);
+        const skipNote = skippedCount > 0 ? `, ${skippedCount} complex paragraph${skippedCount === 1 ? "" : "s"} left intact` : "";
+        setSavedNotice(`Saved ${outName} (${patchedCount} updated${skipNote}, layout & images preserved)`);
       } else {
         // Generate .docx directly in the browser (lazy-loaded): instant, works offline,
         // strips XML-illegal control characters, and bypasses Vercel's 4.5 MB payload cap.

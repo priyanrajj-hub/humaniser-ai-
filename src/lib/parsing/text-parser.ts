@@ -1,7 +1,37 @@
 import type { DocBlock } from "@/lib/types";
 
 const METADATA_LINE_RE =
-  /^(?:Name|Roll\s*(?:No\.?|Number)|Programme|Program|Branch|Year|Semester|Section|Date(?:\s+of\s+Submission)?|Author|Student|Faculty|Instructor|Course|Subject|Department|Campus|Total\s+Questions|Maximum\s+Marks|Marks\s+per\s+Question|Programming\s+Language|CO\s+Mapping|Email|Phone|ID|Ref)\s*:/i;
+  /^(?:Name|Roll\s*(?:No\.?|Number)|Programme(?:\s*\/\s*Branch)?|Program|Branch|Year(?:\s*\/\s*Semester)?|Semester|Section|Date(?:\s+of\s+Submission)?|Author|Student(?:\s+Signature)?|Faculty(?:\s+Signature)?|Instructor|Course|Subject|Department|Campus|Total\s+Questions|Maximum\s+Marks|Marks\s+per\s+Question|Programming\s+Language|CO\s+Mapping|Topic|Expected\s+Outcome|Real-Time\s+Scenario|Test\s+Cases?|Tasks?|Illustration|Problem\s+Statement|Email|Phone|ID|Ref)\s*:/i;
+
+const EXPLICIT_LABEL_LINE_RE =
+  /^(?:CO\d+(?:\s+(?:and|&|,)\s*CO\d+)*|\d+\s*Marks?|Answer|Answers\s+to\s+the\s+tasks.*|Algorithm|C\s+program|Sample\s+input\s+and\s+output|Problem\s+understanding\s+and\s+approach|Student\s+Details|Assessment\s+Details|Course\s+Outcomes|General\s+Instructions|Marks\s+Distribution|Problem\s+Statements?|Marking\s+Scheme|Evaluation\s+Criteria|CODE\s+LAUNCH|ACTIVITY\s+SHEET(?:\s*[-–—]\s*\d+)?|Part\s+[IVX]+\s*[-–—]\s*.+|Illustration\s+\d+\s*[-–—]\s*.+|For\s+example:?|Consider\s+the\s+following\b[^.!?]{0,60}:|After\s+moving\s+[^.!?]{0,50}:|Question\s+\d+(?:\s*[-–—:]\s*.+)?|Test\s+\d+\s*:[^.!?]{1,60}|N\s*=\s*\d+|\{[^{}]{1,140}\}|[\d\s+\-*/=.,()]+|[A-Z][A-Za-z\s,'&-]+(?:University|Institute|School\s+of\s+[A-Za-z\s]+|College|Campus)(?:,\s*[A-Za-z\s]+){0,2}|Real-Time\s+Scenario-Based\s+Programming\s+Exercises)$/i;
+
+const IMPLICIT_SECTION_RE =
+  /^(?:Question\s+\d+\b|Problem\s+Statements?\b|Marking\s+Scheme\b|Assessment\s+Details\b|Student\s+Details\b|Course\s+Outcomes\b|General\s+Instructions\b|Marks\s+Distribution\b|ACTIVITY\s+SHEET\b|CODE\s+LAUNCH\b|Answer$)/i;
+
+export function isImplicitDocxSection(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  return IMPLICIT_SECTION_RE.test(trimmed);
+}
+
+export function isMetadataOrLabelParagraph(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (METADATA_LINE_RE.test(trimmed)) return true;
+  if (EXPLICIT_LABEL_LINE_RE.test(trimmed)) return true;
+  // Short standalone heading/label lines without ending sentence punctuation
+  if (
+    trimmed.length <= 45 &&
+    !/[.!?]$/.test(trimmed) &&
+    !/^\d+[.)]\s+/.test(trimmed) &&
+    countWords(trimmed) <= 4 &&
+    /^[A-Z0-9{]/.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const ORDERED_LIST_RE = /^(\s*)(\d+)[.)]\s+(.+)$/;
 const UNORDERED_LIST_RE = /^(\s*)[-*+•◦▪]\s+(.+)$/;

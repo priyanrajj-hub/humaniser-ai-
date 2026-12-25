@@ -7,6 +7,7 @@ import type {
 } from "@/lib/types";
 import {
   fixSingularCountAgreement,
+  stripInjectedEmDashes,
   validateAndRestorePlaceholders,
 } from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
@@ -46,7 +47,8 @@ export async function verifyChunkRewrite(params: {
 
   for (const unit of params.lockedUnits) {
     const candidateRaw = rewrittenByKey.get(unit.key) ?? "";
-    const ph = validateAndRestorePlaceholders(candidateRaw, unit.entries, params.prefix);
+    const candidateNoDash = stripInjectedEmDashes(candidateRaw, unit.originalText);
+    const ph = validateAndRestorePlaceholders(candidateNoDash, unit.entries, params.prefix);
     const repairedText = fixSingularCountAgreement(ph.restoredText, unit.entries);
     const checkedPh: PlaceholderValidationResult =
       repairedText === ph.restoredText ? ph : { ...ph, restoredText: repairedText };
@@ -89,11 +91,11 @@ export async function verifyChunkRewrite(params: {
   const metrics = computeStyleMetrics(combinedRewritten);
   const styleWarnings = evaluateStyleWarnings(metrics);
 
-  // On attempt 1 only, nudge one cleanup retry if banned AI clichés or repeated
-  // "Task N covers..." templates remain. Do NOT force low bigram overlap (which pushes
-  // small LLMs into awkward passive voice and thesaurus swaps).
+  // On attempts 1 and 2, nudge cleanup retry if banned AI clichés, trailing participles,
+  // or repeated "Task N covers..." templates remain. Never block attempt 3+ on soft style
+  // checks alone so valid meaning-preserving rewrites aren't discarded to original.
   const styleRetryReasons: string[] = [];
-  if ((params.attempt ?? 1) === 1 && failureReasons.length === 0) {
+  if ((params.attempt ?? 1) <= 2 && failureReasons.length === 0) {
     if (metrics.clicheHits.length > 0) {
       const banned = metrics.clicheHits.map((c) => `"${c.phrase}"`).join(", ");
       styleRetryReasons.push(`Replace banned AI-favored word(s) with plain words: ${banned}.`);

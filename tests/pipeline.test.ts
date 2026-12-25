@@ -478,4 +478,45 @@ describe("rewrite and verification pipeline", () => {
     expect(blocks[0].rewrittenText).not.toContain("..");
     expect(blocks[0].rewrittenText).toContain("46341");
   });
+
+  it("keeps style/cliche guards active on attempt 2 and strips injected em-dashes before restore", async () => {
+    const source = "Binary search halves the sorted list on every check so lookups finish fast.";
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "retry-style.txt");
+
+    let rewriteCalls = 0;
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ expectedKeys }) {
+        rewriteCalls += 1;
+        if (rewriteCalls === 1) {
+          return [{ key: expectedKeys[0], text: "Binary search works—halving the sorted list—and yields fast results." }];
+        }
+        if (rewriteCalls === 2) {
+          return [{ key: expectedKeys[0], text: "Binary search outperforms linear scan and yields fast lookups." }];
+        }
+        return [{ key: expectedKeys[0], text: "Binary search cuts the sorted list in half each step—so lookups stay fast." }];
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(rewriteCalls).toBe(3);
+    expect(summary.retriedChunks).toBe(1);
+    expect(blocks[0].status).toBe("retried");
+    expect(blocks[0].rewrittenText).not.toContain("—");
+    expect(blocks[0].rewrittenText).not.toMatch(/\byields\b|\boutperforms\b/i);
+  });
 });

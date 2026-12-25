@@ -203,4 +203,53 @@ describe("document parsing", () => {
     expect(chunks[1].wordCount).toBeLessThanOrEqual(500);
     expect(chunks[1].previousContext.length).toBeGreaterThan(0);
   });
+
+  it("locks .docx metadata/label lines, splits implicit question sections, and caps chunk unit count", async () => {
+    const doc = new Document({
+      sections: [
+        {
+          children: [
+            new Paragraph("Name: Sample Student"),
+            new Paragraph("Roll Number: XX.EN.U4CCE00001"),
+            new Paragraph("CO1"),
+            new Paragraph("10 Marks"),
+            new Paragraph("Expected Outcome: Students should understand binary search runtime."),
+            new Paragraph("Answer"),
+            new Paragraph("Linear search checks each record one by one until it finds a match."),
+            new Paragraph("Test 1: ID at beginning"),
+            new Paragraph("Question 2 - Missing and Duplicate"),
+            new Paragraph("Every value from 1 to N appears once except for one duplicate entry."),
+          ],
+        },
+      ],
+    });
+    const buffer = Buffer.from(await Packer.toBuffer(doc));
+    const parsed = await parseDocument(buffer, "sheet.docx");
+
+    const byText = (prefix: string) => parsed.blocks.find((b) => b.text.startsWith(prefix));
+    expect(byText("Name:")?.rewritable).toBe(false);
+    expect(byText("Roll Number:")?.rewritable).toBe(false);
+    expect(byText("CO1")?.rewritable).toBe(false);
+    expect(byText("10 Marks")?.rewritable).toBe(false);
+    expect(byText("Expected Outcome:")?.rewritable).toBe(false);
+    expect(byText("Answer")?.rewritable).toBe(false);
+    expect(byText("Test 1:")?.rewritable).toBe(false);
+    expect(byText("Question 2")?.rewritable).toBe(false);
+    expect(byText("Linear search")?.rewritable).toBe(true);
+    expect(byText("Every value")?.rewritable).toBe(true);
+    expect(byText("Every value")!.sectionIndex).toBeGreaterThan(
+      byText("Linear search")!.sectionIndex,
+    );
+
+    const manyShort = Array.from({ length: 30 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      type: "paragraph" as const,
+      text: `Paragraph sentence number ${i + 1} explains one step clearly.`,
+      rewritable: true,
+      sectionIndex: 0,
+    }));
+    const capped = buildChunks(manyShort, { maxWords: 1000, maxUnits: 12 });
+    expect(capped.every((c) => c.units.length <= 12)).toBe(true);
+    expect(capped.length).toBeGreaterThanOrEqual(3);
+  });
 });
