@@ -98,4 +98,21 @@ describe("export round-trip", () => {
     expect(joined).toContain("vertical tab");
     expect(joined).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
   });
+
+  it("keeps ordered list numbering unbroken across nested bullet sub-items", async () => {
+    const md = [
+      "1. Write a C program using:",
+      "  - Linear Search.",
+      "  - Binary Search.",
+      "2. Display whether the ID is found.",
+      "3. Compare comparison counts.",
+    ].join("\n");
+    const parsed = await parseDocument(Buffer.from(md, "utf8"), "nested.md");
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    const docxBuffer = await exportBlocksToDocxBuffer(processed, "Nested List Test");
+    const reparsed = await parseDocument(docxBuffer, "nested.docx");
+    const ordered = reparsed.blocks.filter((b) => b.type === "list_item" && b.ordered);
+    expect(ordered).toHaveLength(3);
+    expect(ordered.map((b) => b.listIndex)).toEqual([1, 2, 3]);
+  });
 });

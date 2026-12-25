@@ -219,4 +219,69 @@ describe("rewrite and verification pipeline", () => {
     expect(blocks[0].rewrittenText).toBe(source);
     expect(blocks[0].flagReason).toMatch(/Kept original after 3 attempts/i);
   });
+
+  it("triggers one structural retry on attempt 1 when rewrite keeps clichés or template openers", async () => {
+    const source = [
+      "Task 1 covers searching and checks the target ID in the sorted array.",
+      "Task 2 covers comparisons and counts each step across eight items.",
+      "Furthermore, this comprehensive approach utilizes robust logic every time.",
+    ].join("\n\n");
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "templates.txt");
+
+    let rewriteCalls = 0;
+    const feedbackSeen: string[] = [];
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ userPrompt, expectedKeys }) {
+        rewriteCalls += 1;
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        if (rewriteCalls === 2) feedbackSeen.push(userPrompt);
+        if (rewriteCalls === 1) {
+          // Return source verbatim (high bigram overlap + template openers + clichés)
+          return payload.units.map((u) => ({ key: u.key, text: u.text }));
+        }
+        return [
+          {
+            key: expectedKeys[0],
+            text: payload.units[0].text.replace(
+              /^Task (\[\[[^\]]+\]\]) covers searching and checks the target ID in the sorted array\.$/,
+              "Finding the target ID in a sorted array comes first (Task $1).",
+            ),
+          },
+          {
+            key: expectedKeys[1],
+            text: payload.units[1].text.replace(
+              /^Task (\[\[[^\]]+\]\]) covers comparisons and counts each step across eight items\.$/,
+              "Each step across eight entries gets counted next (Task $1).",
+            ),
+          },
+          {
+            key: expectedKeys[2],
+            text: "That plain setup stays reliable and thorough every time.",
+          },
+        ];
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(rewriteCalls).toBe(2);
+    expect(feedbackSeen[0]).toMatch(/banned AI-favored|template openers|shared word pairs/i);
+    expect(summary.retriedChunks).toBe(1);
+    expect(blocks[2].rewrittenText).not.toMatch(/furthermore|comprehensive|utilizes|robust/i);
+  });
 });

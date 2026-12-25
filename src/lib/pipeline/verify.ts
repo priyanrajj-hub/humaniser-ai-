@@ -7,7 +7,12 @@ import type {
 } from "@/lib/types";
 import { validateAndRestorePlaceholders } from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
-import { computeStyleMetrics, evaluateStyleWarnings } from "@/lib/style/metrics";
+import {
+  computeBigramOverlap,
+  computeStyleMetrics,
+  detectTemplateOpeners,
+  evaluateStyleWarnings,
+} from "@/lib/style/metrics";
 import { runMeaningVerification, type HumanizeLLMClient } from "./rewrite";
 
 export interface LockedUnitInput {
@@ -23,6 +28,7 @@ export async function verifyChunkRewrite(params: {
   lockedUnits: LockedUnitInput[];
   rewrittenUnits: { key: string; text: string }[];
   structureError?: string;
+  attempt?: number;
 }): Promise<ChunkVerificationResult> {
   const rewrittenByKey = new Map(params.rewrittenUnits.map((u) => [u.key, u.text]));
   const placeholderChecks: { key: string; result: PlaceholderValidationResult }[] = [];
@@ -74,7 +80,31 @@ export async function verifyChunkRewrite(params: {
   }
 
   const combinedRewritten = restoredPairs.map((p) => p.rewritten).join("\n\n");
-  const styleWarnings = evaluateStyleWarnings(computeStyleMetrics(combinedRewritten));
+  const combinedOriginal = restoredPairs.map((p) => p.original).join("\n\n");
+  const metrics = computeStyleMetrics(combinedRewritten);
+  const styleWarnings = evaluateStyleWarnings(metrics);
+
+  // On attempt 1 only, nudge one genuine structural retry if the rewrite stayed too close
+  // to the source phrasing, repeated "Task N covers..." templates, or left banned clichés.
+  const styleRetryReasons: string[] = [];
+  if ((params.attempt ?? 1) === 1 && failureReasons.length === 0) {
+    if (metrics.clicheHits.length > 0) {
+      const banned = metrics.clicheHits.map((c) => `"${c.phrase}"`).join(", ");
+      styleRetryReasons.push(`Replace banned AI-favored word(s): ${banned}.`);
+    }
+    const templates = detectTemplateOpeners(combinedRewritten);
+    if (templates.length >= 2) {
+      styleRetryReasons.push(
+        `Break repeated template openers (${templates.slice(0, 3).join("; ")}). Vary clause order and move task labels inside sentences.`,
+      );
+    }
+    const overlap = computeBigramOverlap(combinedOriginal, combinedRewritten);
+    if (metrics.wordCount >= 35 && overlap > 0.45) {
+      styleRetryReasons.push(
+        `Phrasing is still too close to source (${Math.round(overlap * 100)}% shared word pairs). Rebuild sentence structure from scratch instead of swapping individual words.`,
+      );
+    }
+  }
 
   // Skip the second LLM call when deterministic placeholder/structure/hygiene checks already failed
   // so we save rate-limit quota and immediately retry with concrete deterministic fixes.
@@ -116,6 +146,10 @@ export async function verifyChunkRewrite(params: {
     } else if (failureReasons.length === 0) {
       failureReasons.push("Meaning verification failed.");
     }
+  }
+
+  if (styleRetryReasons.length > 0) {
+    failureReasons.push(...styleRetryReasons);
   }
 
   return {

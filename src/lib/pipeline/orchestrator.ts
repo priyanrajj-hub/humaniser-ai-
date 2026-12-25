@@ -157,6 +157,7 @@ export async function runChunkWithRetries(params: {
       lockedUnits,
       rewrittenUnits: rewriteRes.units,
       structureError: rewriteRes.mismatchError,
+      attempt,
     });
 
     lastVerification = verifyRes.meaning;

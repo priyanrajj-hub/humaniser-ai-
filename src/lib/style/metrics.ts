@@ -296,6 +296,34 @@ export function evaluateStyleWarnings(metrics: StyleMetrics): string[] {
   return warnings;
 }
 
+export function computeBigramOverlap(source: string, candidate: string): number {
+  const srcWords = extractWords(source).map((w) => w.toLowerCase());
+  const candWords = extractWords(candidate).map((w) => w.toLowerCase());
+  if (srcWords.length < 4 || candWords.length < 4) return 0;
+
+  const srcBigrams = new Set<string>();
+  for (let i = 0; i < srcWords.length - 1; i++) {
+    srcBigrams.add(`${srcWords[i]} ${srcWords[i + 1]}`);
+  }
+  const candBigrams = new Set<string>();
+  for (let i = 0; i < candWords.length - 1; i++) {
+    candBigrams.add(`${candWords[i]} ${candWords[i + 1]}`);
+  }
+
+  let shared = 0;
+  for (const bg of candBigrams) {
+    if (srcBigrams.has(bg)) shared += 1;
+  }
+  return round(shared / Math.max(1, srcBigrams.size), 2);
+}
+
+export function detectTemplateOpeners(text: string): string[] {
+  const matches = text.match(
+    /(?:^|\n)\s*(?:Task|Question|Step|Test)\s+\d+(?:\s+(?:and|&)\s+\d+)?\s+(?:covers|checks|looks\s+at|involves|weighs|deals\s+with|evaluates|analyzes|examines|explains|describes|handles|records)\b/gim,
+  );
+  return matches ? matches.map((m) => m.trim()) : [];
+}
+
 export function describeWritingSample(sample: string): string {
   const trimmed = sample.trim();
   if (!trimmed) return "";

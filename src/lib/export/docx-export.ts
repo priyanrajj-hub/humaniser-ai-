@@ -42,12 +42,15 @@ export function buildDocxDocument(
     const text = sanitizeXmlText(block.rewrittenText ?? block.originalText ?? "");
     const rows = block.rewrittenRows ?? block.originalRows;
 
+    const isNestedSubItem = block.type === "list_item" && (block.listDepth ?? 0) > 0;
+
     if (block.type === "list_item" && block.ordered) {
       if (!inOrderedList) {
         orderedListInstance += 1;
         inOrderedList = true;
       }
-    } else {
+    } else if (!isNestedSubItem) {
+      // Keep the ordered list sequence alive across nested bullet sub-items (depth > 0)
       inOrderedList = false;
     }
 
