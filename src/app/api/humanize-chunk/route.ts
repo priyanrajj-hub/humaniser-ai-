@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { extractByokOptions } from "@/lib/llm/byok";
 import { createGeminiClient } from "@/lib/llm/gemini";
 import { runChunkWithRetries } from "@/lib/pipeline/orchestrator";
 import { checkRateLimit, getClientIp, sanitizeErrorMessage } from "@/lib/security";
@@ -57,9 +58,19 @@ export async function POST(req: Request) {
     );
   }
 
+  const byok = extractByokOptions(req);
+  if (byok.validationError) {
+    return NextResponse.json({ error: byok.validationError }, { status: 400 });
+  }
+
   let client;
   try {
-    client = createGeminiClient();
+    client = createGeminiClient({
+      ...(byok.apiKeys ? { apiKeys: byok.apiKeys } : {}),
+      ...(byok.crossFamilyProvider !== undefined
+        ? { crossFamilyProvider: byok.crossFamilyProvider }
+        : {}),
+    });
   } catch (err) {
     return NextResponse.json(
       { error: sanitizeErrorMessage(err, "Gemini API is not configured.") },

@@ -119,6 +119,7 @@ export function normalizeLocalRewriteFormatting(text: string, source: string): s
     return `${srcHasUpper ? "O" : "o"}(${inner.replace(/\s+/g, " ").trim()})`;
   });
   out = out
+    .replace(/(^|\n)(\d+[.)])([A-Za-z])/g, "$1$2 $3")
     .replace(/(^|\n)([a-z])(?=[a-zA-Z])/g, (_, pre: string, ch: string) => `${pre}${ch.toUpperCase()}`)
     .replace(/([.!?]\s+)([a-z])(?=[a-zA-Z])/g, (_, pre: string, ch: string) => `${pre}${ch.toUpperCase()}`);
   return out;
@@ -393,5 +394,89 @@ export async function rewriteBlockWithOllama(params: {
     rewrittenText: lastText,
     droppedLiterals: lastDropped,
     attempts: maxAttempts,
+  };
+}
+
+/**
+ * Rewrites a multi-paragraph section together (matching humanizer-12b's best
+ * cross-sentence rhythm) when possible, mapping back 1:1 to unit keys.
+ * Falls back cleanly to per-unit calls whenever paragraph count changes so
+ * .docx layout alignment is never shifted.
+ */
+export async function rewriteChunkWithOllama(params: {
+  baseUrl?: string;
+  model: string;
+  units: { key: string; text: string }[];
+  tone?: "academic" | "professional" | "casual";
+  writingSample?: string;
+  candidates?: number;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  restoredByKey: Record<string, string>;
+  droppedLiterals: string[];
+  attempts: number;
+  usedSectionMode: boolean;
+}> {
+  if (params.units.length >= 2 && isDedicatedHumanizerModel(params.model)) {
+    const joined = params.units.map((u) => u.text.trim()).join("\n\n");
+    const sectionRes = await rewriteBlockWithOllama({
+      baseUrl: params.baseUrl,
+      model: params.model,
+      text: joined,
+      tone: params.tone,
+      writingSample: params.writingSample,
+      candidates: params.candidates,
+      signal: params.signal,
+      fetchImpl: params.fetchImpl,
+    });
+    const splitParts = sectionRes.rewrittenText
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\n+/g, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (
+      sectionRes.droppedLiterals.length === 0 &&
+      splitParts.length === params.units.length
+    ) {
+      const restoredByKey: Record<string, string> = {};
+      for (let i = 0; i < params.units.length; i++) {
+        restoredByKey[params.units[i].key] = splitParts[i];
+      }
+      return {
+        restoredByKey,
+        droppedLiterals: [],
+        attempts: sectionRes.attempts,
+        usedSectionMode: true,
+      };
+    }
+  }
+
+  const restoredByKey: Record<string, string> = {};
+  const droppedAll: string[] = [];
+  let maxAttempts = 1;
+  for (const u of params.units) {
+    const r = await rewriteBlockWithOllama({
+      baseUrl: params.baseUrl,
+      model: params.model,
+      text: u.text,
+      tone: params.tone,
+      writingSample: params.writingSample,
+      candidates: params.candidates,
+      signal: params.signal,
+      fetchImpl: params.fetchImpl,
+    });
+    maxAttempts = Math.max(maxAttempts, r.attempts);
+    if (r.droppedLiterals.length > 0) {
+      restoredByKey[u.key] = u.text;
+      droppedAll.push(...r.droppedLiterals);
+    } else {
+      restoredByKey[u.key] = r.rewrittenText;
+    }
+  }
+  return {
+    restoredByKey,
+    droppedLiterals: [...new Set(droppedAll)],
+    attempts: maxAttempts,
+    usedSectionMode: false,
   };
 }

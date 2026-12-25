@@ -11,6 +11,7 @@ import {
   DEFAULT_OLLAMA_URL,
   listLocalOllamaModels,
   rewriteBlockWithOllama,
+  rewriteChunkWithOllama,
   type OllamaModelInfo,
 } from "@/lib/llm/ollama-client";
 import type {
@@ -26,7 +27,7 @@ import { ExportBar } from "./ExportBar";
 import { ProgressBar } from "./ProgressBar";
 import { SideBySideDiff } from "./SideBySideDiff";
 import { StatsBar } from "./StatsBar";
-import { type ComputeEngine, UploadPanel } from "./UploadPanel";
+import { type ByokConfig, type ComputeEngine, UploadPanel } from "./UploadPanel";
 
 function collectProse(blocks: ProcessedBlock[], which: "original" | "rewritten"): string {
   const parts: string[] = [];
@@ -75,6 +76,12 @@ export function HumanizeWorkspace() {
   const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([]);
   const [ollamaModel, setOllamaModel] = useState("");
   const [ollamaCandidates, setOllamaCandidates] = useState(2);
+  const [byok, setByok] = useState<ByokConfig>({
+    geminiKey: "",
+    compatKey: "",
+    compatUrl: "",
+    compatModel: "",
+  });
   const [ollamaError, setOllamaError] = useState<string | null>(null);
   const [isDetectingOllama, setIsDetectingOllama] = useState(false);
   const [paragraphsOnly, setParagraphsOnly] = useState(false);
@@ -376,49 +383,36 @@ export function HumanizeWorkspace() {
 
         if (engine === "ollama") {
           try {
-            const restoredByKey: Record<string, string> = {};
-            const droppedAll: string[] = [];
-            let maxAttempts = 1;
-            for (const u of chunk.units) {
-              await waitWhilePaused();
-              if (stopRef.current) return;
-              const r = await rewriteBlockWithOllama({
-                baseUrl: ollamaUrl,
-                model: ollamaModel,
-                text: u.text,
-                tone,
-                writingSample,
-                candidates: ollamaCandidates,
-                signal: controller.signal,
-              });
-              maxAttempts = Math.max(maxAttempts, r.attempts);
-              if (r.droppedLiterals.length > 0) {
-                restoredByKey[u.key] = u.text;
-                droppedAll.push(...r.droppedLiterals);
-              } else {
-                restoredByKey[u.key] = r.rewrittenText;
-              }
-            }
-            const keptOriginal = droppedAll.length > 0;
+            const r = await rewriteChunkWithOllama({
+              baseUrl: ollamaUrl,
+              model: ollamaModel,
+              units: chunk.units.map((u) => ({ key: u.key, text: u.text })),
+              tone,
+              writingSample,
+              candidates: ollamaCandidates,
+              signal: controller.signal,
+            });
+            if (stopRef.current) return;
+            const keptOriginal = r.droppedLiterals.length > 0;
             outcome = {
-              status: keptOriginal ? "flagged_original" : maxAttempts > 1 ? "retried" : "ok",
-              attempts: maxAttempts,
-              restoredByKey,
+              status: keptOriginal ? "flagged_original" : r.attempts > 1 ? "retried" : "ok",
+              attempts: r.attempts,
+              restoredByKey: r.restoredByKey,
               lockedCount: lockUnitsPlaceholders(
                 chunk.units.map((u) => ({ key: u.key, text: u.text })),
               ).allEntries.length,
               verification: {
                 meaningPreserved: !keptOriginal,
-                droppedFacts: [...new Set(droppedAll)].slice(0, 8),
+                droppedFacts: r.droppedLiterals.slice(0, 8),
                 addedFacts: [],
                 alteredTerms: [],
                 reason: keptOriginal
-                  ? `Local Ollama dropped protected literal(s): ${[...new Set(droppedAll)].slice(0, 5).join(", ")}.`
-                  : `Local Ollama (${ollamaModel}) preserved all protected literals.`,
+                  ? `Local Ollama dropped protected literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}.`
+                  : `Local Ollama (${ollamaModel}${r.usedSectionMode ? ", section mode" : ""}) preserved all protected literals.`,
               },
               styleWarnings: [],
               flagReason: keptOriginal
-                ? `Kept original — dropped literal(s): ${[...new Set(droppedAll)].slice(0, 5).join(", ")}`
+                ? `Kept original — dropped literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}`
                 : undefined,
             };
           } catch (err) {
@@ -426,12 +420,17 @@ export function HumanizeWorkspace() {
             lastErr = err instanceof Error ? err.message : "Local Ollama error.";
           }
         } else {
+          const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+          if (byok.geminiKey.trim()) reqHeaders["X-Humanize-Gemini-Key"] = byok.geminiKey.trim();
+          if (byok.compatKey.trim()) reqHeaders["X-Humanize-Compat-Key"] = byok.compatKey.trim();
+          if (byok.compatUrl.trim()) reqHeaders["X-Humanize-Compat-Url"] = byok.compatUrl.trim();
+          if (byok.compatModel.trim()) reqHeaders["X-Humanize-Compat-Model"] = byok.compatModel.trim();
           // Retry once at the transport layer if a transient hiccup occurs
           for (let netTry = 0; netTry < 2; netTry++) {
             try {
               const res = await fetch("/api/humanize-chunk", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: reqHeaders,
                 signal: controller.signal,
                 body: JSON.stringify({
                   units: chunk.units,
@@ -606,9 +605,14 @@ export function HumanizeWorkspace() {
         setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
         return;
       }
+      const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (byok.geminiKey.trim()) reqHeaders["X-Humanize-Gemini-Key"] = byok.geminiKey.trim();
+      if (byok.compatKey.trim()) reqHeaders["X-Humanize-Compat-Key"] = byok.compatKey.trim();
+      if (byok.compatUrl.trim()) reqHeaders["X-Humanize-Compat-Url"] = byok.compatUrl.trim();
+      if (byok.compatModel.trim()) reqHeaders["X-Humanize-Compat-Model"] = byok.compatModel.trim();
       const res = await fetch("/api/regenerate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: reqHeaders,
         body: JSON.stringify({
           block,
           tone,
@@ -652,6 +656,8 @@ export function HumanizeWorkspace() {
         onDetectOllama={handleDetectOllama}
         ollamaCandidates={ollamaCandidates}
         onOllamaCandidatesChange={setOllamaCandidates}
+        byok={byok}
+        onByokChange={setByok}
         paragraphsOnly={paragraphsOnly}
         onParagraphsOnlyChange={setParagraphsOnly}
         writingSample={writingSample}
@@ -732,6 +738,7 @@ export function HumanizeWorkspace() {
           <DetectorPanel
             status={status}
             getText={() => collectProse(blocks, "rewritten") || exportBlocksToText(blocks)}
+            getOriginalText={() => collectProse(blocks, "original")}
           />
         </div>
       )}

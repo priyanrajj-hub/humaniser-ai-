@@ -37,6 +37,14 @@ export default function PrivacyPage() {
           finishes.
         </li>
         <li>
+          <strong className="text-ink">Bring-your-own API keys:</strong>{" "}
+          Optional visitor keys (Gemini, Groq, OpenRouter, Cerebras, or custom
+          public HTTPS OpenAI-compatible endpoints) stay strictly in browser tab
+          memory and pass per request in ephemeral HTTPS headers. They are never
+          saved to <code>localStorage</code>, cookies, databases, or logs, and
+          private/loopback endpoint URLs are rejected server-side.
+        </li>
+        <li>
           <strong className="text-ink">External detectors:</strong> Free style
           heatmaps and the in-browser ONNX model run locally. Optional
           GPTZero/Sapling checks run only when explicitly configured and

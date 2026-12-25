@@ -129,3 +129,45 @@ export function safeDownloadFilename(raw: string | undefined, ext: "docx" | "txt
   const stem = cleaned.replace(/\.(docx|txt)$/i, "") || "humanized";
   return `${stem}.${ext}`;
 }
+
+/**
+ * Allows only public HTTPS endpoints so user-supplied OpenAI-compatible URLs
+ * cannot trigger SSRF against loopback, link-local metadata, or private networks.
+ */
+export function isSafePublicHttpsUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    return false;
+  }
+  // Reject IPv6 loopback, link-local, unique-local, or IPv4-mapped addresses
+  if (host.includes(":")) {
+    if (
+      host === "::1" ||
+      host === "::" ||
+      /^fe[89ab][0-9a-f]:/.test(host) ||
+      /^f[cd][0-9a-f]{2}:/.test(host) ||
+      host.startsWith("::ffff:")
+    ) {
+      return false;
+    }
+    return true;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+  }
+  return host.includes(".");
+}

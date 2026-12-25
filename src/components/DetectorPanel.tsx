@@ -2,26 +2,39 @@
 
 import { useMemo, useState } from "react";
 import { runLocalOnnxDetector, type LocalOnnxResult } from "@/lib/detectors/local-onnx";
+import { computeBigramOverlap } from "@/lib/style/metrics";
 import { runLocalStyleAudit } from "@/lib/style/sentence-audit";
 import type { DetectorProvider, DetectorResult, DetectorStatus } from "@/lib/types";
 
 interface DetectorPanelProps {
   status: DetectorStatus;
   getText: () => string;
+  getOriginalText?: () => string;
 }
 
 type TabId = "style" | "onnx" | "api";
 
-export function DetectorPanel({ status, getText }: DetectorPanelProps) {
+export function DetectorPanel({ status, getText, getOriginalText }: DetectorPanelProps) {
   const [tab, setTab] = useState<TabId>("style");
 
   // Local free style audit
   const [styleRan, setStyleRan] = useState(false);
   const [styleSnapshot, setStyleSnapshot] = useState("");
+  const [origSnapshot, setOrigSnapshot] = useState("");
   const styleAudit = useMemo(
     () => (styleRan ? runLocalStyleAudit(styleSnapshot) : null),
     [styleRan, styleSnapshot],
   );
+  const depthStats = useMemo(() => {
+    if (!styleRan || !styleSnapshot) return null;
+    const overlapPct = origSnapshot
+      ? Math.round(computeBigramOverlap(origSnapshot, styleSnapshot) * 100)
+      : null;
+    const curlyCount = (styleSnapshot.match(/[\u2018\u2019\u201C\u201D]/g) ?? []).length;
+    const emDashCount = (styleSnapshot.match(/\u2014/g) ?? []).length;
+    const hiddenCount = (styleSnapshot.match(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]/g) ?? []).length;
+    return { overlapPct, curlyCount, emDashCount, hiddenCount };
+  }, [styleRan, styleSnapshot, origSnapshot]);
 
   // Free in-browser ONNX model
   const [onnxLoading, setOnnxLoading] = useState(false);
@@ -43,6 +56,7 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
 
   const handleRunStyleAudit = () => {
     setStyleSnapshot(getText());
+    setOrigSnapshot(getOriginalText ? getOriginalText() : "");
     setStyleRan(true);
   };
 
@@ -159,6 +173,45 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
 
           {styleAudit && (
             <div className="space-y-2">
+              {depthStats && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded-md border border-line bg-paper px-3 py-2">
+                    <span className="block text-[10px] uppercase tracking-wide text-ink-subtle">
+                      Bigram overlap
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-ink">
+                      {depthStats.overlapPct !== null ? `${depthStats.overlapPct}%` : "—"}
+                    </span>
+                    <span className="block text-[10px] text-ink-subtle">
+                      Lower = deeper rewrite
+                    </span>
+                  </div>
+                  <div className="rounded-md border border-line bg-paper px-3 py-2">
+                    <span className="block text-[10px] uppercase tracking-wide text-ink-subtle">
+                      Curly quotes
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-ink">
+                      {depthStats.curlyCount}
+                    </span>
+                  </div>
+                  <div className="rounded-md border border-line bg-paper px-3 py-2">
+                    <span className="block text-[10px] uppercase tracking-wide text-ink-subtle">
+                      Em-dashes
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-ink">
+                      {depthStats.emDashCount}
+                    </span>
+                  </div>
+                  <div className="rounded-md border border-line bg-paper px-3 py-2">
+                    <span className="block text-[10px] uppercase tracking-wide text-ink-subtle">
+                      Hidden chars
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-ink">
+                      {depthStats.hiddenCount}
+                    </span>
+                  </div>
+                </div>
+              )}
               <p className="rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
                 {styleAudit.summaryNote}
               </p>

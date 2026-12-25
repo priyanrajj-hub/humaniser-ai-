@@ -7,6 +7,13 @@ import type { OllamaModelInfo } from "@/lib/llm/ollama-client";
 
 export type ComputeEngine = "cloud" | "ollama";
 
+export interface ByokConfig {
+  geminiKey: string;
+  compatKey: string;
+  compatUrl: string;
+  compatModel: string;
+}
+
 interface UploadPanelProps {
   parsedDoc: ParsedDocument | null;
   tone: Tone;
@@ -25,6 +32,8 @@ interface UploadPanelProps {
   onDetectOllama: () => void;
   ollamaCandidates: number;
   onOllamaCandidatesChange: (n: number) => void;
+  byok: ByokConfig;
+  onByokChange: (next: ByokConfig) => void;
   paragraphsOnly: boolean;
   onParagraphsOnlyChange: (val: boolean) => void;
   writingSample: string;
@@ -115,6 +124,8 @@ export function UploadPanel({
   onDetectOllama,
   ollamaCandidates,
   onOllamaCandidatesChange,
+  byok,
+  onByokChange,
   paragraphsOnly,
   onParagraphsOnlyChange,
   writingSample,
@@ -458,8 +469,30 @@ export function UploadPanel({
                   </select>
                 </div>
                 <p className="text-[11px] leading-snug text-ink-subtle">
-                  Auto-matches native prompts for <code className="font-mono">humanizer-12b</code>, <code className="font-mono">Smaug-Humanizer</code>, and <code className="font-mono">ai-text-humanizer</code> (RAIW).
+                  Auto-matches native prompts for <code className="font-mono">humanizer-12b</code>, <code className="font-mono">Smaug-Humanizer</code>, and <code className="font-mono">ai-text-humanizer</code> (RAIW). Runs whole sections together when paragraph counts match for best rhythm.
                 </p>
+                <details className="rounded border border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                  <summary className="cursor-pointer font-medium text-ink">
+                    60-second local setup (any computer)
+                  </summary>
+                  <div className="mt-2 space-y-1.5 font-mono text-[10px] leading-relaxed text-ink">
+                    <p className="font-sans text-[11px] text-ink-muted">
+                      1. Install Ollama (<span className="underline">ollama.com</span>), then pull a free humanizer model:
+                    </p>
+                    <code className="block overflow-x-auto rounded bg-paper px-2 py-1">
+                      ollama run wiltodelta/ai-text-humanizer:4b
+                    </code>
+                    <p className="font-sans text-[11px] text-ink-muted">
+                      2. Allow this site to reach your local Ollama, then restart Ollama:
+                    </p>
+                    <code className="block overflow-x-auto rounded bg-paper px-2 py-1">
+                      setx OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;
+                    </code>
+                    <p className="font-sans text-[10px] text-ink-subtle">
+                      macOS/Linux: <code>launchctl setenv OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;</code> or export before <code>ollama serve</code>.
+                    </p>
+                  </div>
+                </details>
                 {ollamaError && (
                   <p className="text-[11px] text-bad-ink">
                     {ollamaError} If calling from Vercel HTTPS, run in PowerShell then restart Ollama:{" "}
@@ -475,8 +508,74 @@ export function UploadPanel({
           <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Rewrite mode</span>
             <p className="mt-1 text-[11px] leading-snug text-ink-subtle">
-              Tip: frontier cloud models rarely beat strict detectors on their own. Switch to Local Ollama (<code className="font-mono">humanizer-12b</code> / <code className="font-mono">Smaug</code> / <code className="font-mono">ai-text-humanizer</code>) with Best-of-K for real distribution shift.
+              Tip: frontier cloud models rarely beat strict detectors on their own. Add a free Groq/OpenRouter key below or switch to Local Ollama (<code className="font-mono">humanizer-12b</code> / <code className="font-mono">Smaug</code> / <code className="font-mono">ai-text-humanizer</code>) for real distribution shift.
             </p>
+            <details className="mt-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+              <summary className="cursor-pointer font-medium text-ink">
+                Bring your own free key (optional · memory only)
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <div>
+                  <label htmlFor="byok-gemini" className="block text-[11px] font-medium text-ink">
+                    Gemini API key (free at aistudio.google.com)
+                  </label>
+                  <input
+                    id="byok-gemini"
+                    name="byok-gemini"
+                    type="password"
+                    autoComplete="off"
+                    value={byok.geminiKey}
+                    onChange={(e) => onByokChange({ ...byok, geminiKey: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Leave blank to use shared server key"
+                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="byok-compat-key" className="block text-[11px] font-medium text-ink">
+                    Cross-family / self-hosted key (Groq <code>gsk_</code>, OpenRouter <code>sk-or-</code>, Cerebras <code>csk-</code>)
+                  </label>
+                  <input
+                    id="byok-compat-key"
+                    name="byok-compat-key"
+                    type="password"
+                    autoComplete="off"
+                    value={byok.compatKey}
+                    onChange={(e) => onByokChange({ ...byok, compatKey: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Optional Stage-2 / custom OpenAI-compatible key"
+                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    id="byok-compat-url"
+                    name="byok-compat-url"
+                    type="url"
+                    autoComplete="off"
+                    value={byok.compatUrl}
+                    onChange={(e) => onByokChange({ ...byok, compatUrl: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Optional https://.../v1/chat/completions"
+                    className="w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                  <input
+                    id="byok-compat-model"
+                    name="byok-compat-model"
+                    type="text"
+                    autoComplete="off"
+                    value={byok.compatModel}
+                    onChange={(e) => onByokChange({ ...byok, compatModel: e.target.value })}
+                    disabled={isRunning}
+                    placeholder="Model ID (if custom URL set)"
+                    className="w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <p className="text-[10px] text-ink-subtle">
+                  Keys stay strictly in browser tab memory (never saved to localStorage, cookies, or logs).
+                </p>
+              </div>
+            </details>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {MODE_OPTIONS.map((opt) => {
                 const selected = mode === opt.value;

@@ -9,6 +9,7 @@ import {
   isDedicatedHumanizerModel,
   normalizeLocalOllamaUrl,
   rewriteBlockWithOllama,
+  rewriteChunkWithOllama,
   SMAUG_HUMANIZER_PROMPT,
   stripThinkingTags,
 } from "@/lib/llm/ollama-client";
@@ -112,5 +113,56 @@ describe("local Ollama connector", () => {
     expect(res.droppedLiterals).toEqual([]);
     expect(res.rewrittenText).toContain("it's only 8 scans");
     expect(res.rewrittenText).not.toContain("\u2019");
+  });
+
+  it("rewrites dedicated humanizer chunks in section mode when paragraph count matches and falls back safely otherwise", async () => {
+    // Case 1: 1:1 section match
+    const mockSection = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ response: "First check hits 1025.\n\nSecond check ends at 1300." }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const res1 = await rewriteChunkWithOllama({
+      model: "humanizer-12b",
+      units: [
+        { key: "b-1", text: "The first check looks up 1025." },
+        { key: "b-2", text: "The second check stops at 1300." },
+      ],
+      candidates: 1,
+      fetchImpl: mockSection as unknown as typeof fetch,
+    });
+    expect(res1.usedSectionMode).toBe(true);
+    expect(res1.droppedLiterals).toEqual([]);
+    expect(res1.restoredByKey["b-1"]).toBe("First check hits 1025.");
+    expect(res1.restoredByKey["b-2"]).toBe("Second check ends at 1300.");
+
+    // Case 2: Model merges paragraphs -> cleanly falls back to per-unit calls so .docx slots never shift
+    let calls = 0;
+    const mockMerge = vi.fn(async () => {
+      calls += 1;
+      const body =
+        calls === 1
+          ? "First check hits 1025 and second hits 1300."
+          : calls === 2
+            ? "First lookup sees 1025."
+            : "Second lookup sees 1300.";
+      return new Response(JSON.stringify({ response: body }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const res2 = await rewriteChunkWithOllama({
+      model: "humanizer-12b",
+      units: [
+        { key: "b-1", text: "The first check looks up 1025." },
+        { key: "b-2", text: "The second check stops at 1300." },
+      ],
+      candidates: 1,
+      fetchImpl: mockMerge as unknown as typeof fetch,
+    });
+    expect(res2.usedSectionMode).toBe(false);
+    expect(res2.restoredByKey["b-1"]).toBe("First lookup sees 1025.");
+    expect(res2.restoredByKey["b-2"]).toBe("Second lookup sees 1300.");
   });
 });

@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   checkRateLimit,
+  isSafePublicHttpsUrl,
   resetRateLimitsForTests,
   safeDownloadFilename,
   sanitizeErrorMessage,
   validateFileMagicBytes,
 } from "@/lib/security";
+import { extractByokOptions } from "@/lib/llm/byok";
 import { runLocalStyleAudit } from "@/lib/style/sentence-audit";
 import {
   getGeminiApiKeys,
@@ -37,6 +39,31 @@ describe("security hardening", () => {
     expect(isValidCrossFamilyBaseUrl("https://api.groq.com/openai/v1/chat/completions")).toBe(true);
     expect(isValidCrossFamilyBaseUrl("http://169.254.169.254/latest/meta-data/")).toBe(false);
     expect(isValidCrossFamilyBaseUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  it("blocks private/loopback SSRF URLs and parses ephemeral BYOK headers safely", () => {
+    expect(isSafePublicHttpsUrl("https://api.groq.com/openai/v1/chat/completions")).toBe(true);
+    expect(isSafePublicHttpsUrl("http://api.groq.com/openai/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://127.0.0.1:8000/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://localhost/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://169.254.169.254/latest/meta-data/")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://10.0.0.5/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://192.168.1.10/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://172.16.0.1/v1/chat/completions")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://[::1]/v1/chat/completions")).toBe(false);
+
+    const groqReq = new Request("https://humanizedoc.vercel.app/api/humanize-chunk", {
+      headers: { "x-humanize-gemini-key": "AQ.TEST", "x-humanize-compat-key": "gsk_TEST1234" },
+    });
+    const parsed = extractByokOptions(groqReq);
+    expect(parsed.validationError).toBeUndefined();
+    expect(parsed.apiKeys).toEqual(["AQ.TEST"]);
+    expect(parsed.crossFamilyProvider?.name).toBe("groq");
+
+    const ssrfReq = new Request("https://humanizedoc.vercel.app/api/humanize-chunk", {
+      headers: { "x-humanize-compat-url": "https://169.254.169.254/v1/chat/completions", "x-humanize-compat-model": "x" },
+    });
+    expect(extractByokOptions(ssrfReq).validationError).toMatch(/public https/i);
   });
 
   it("rejects spoofed .docx, .pdf, and binary .txt files via magic bytes", async () => {
