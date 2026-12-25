@@ -21,10 +21,11 @@ There is no database. Uploaded documents and generated rewrites are processed in
 
 <p align="center">
   <strong>3. Q1 Answer Prose Alone — Local <code>humanizer-12b</code> (<code>0% AI GPT*</code> · <code>0/347</code> words flagged · Your Text is Human written)</strong><br /><br />
-  <img src="docs/assets/zerogpt-after-0ai.png" alt="Q1 answer prose rewritten with local humanizer-12b scoring 0% AI GPT on ZeroGPT" width="460" />
+  <img src="docs/assets/zerogpt-after-0ai-wide.png" alt="Q1 answer prose rewritten with local humanizer-12b scoring 0% AI GPT on ZeroGPT" width="520" />
 </p>
 
-> All three screenshots are unmodified captures from `zerogpt.com` (Dec 25, 2026). Matching Q1 before capture (`100% AI`, `396/396` words flagged): [`zerogpt-before-100ai.png`](docs/assets/zerogpt-before-100ai.png).
+> All three screenshots are unmodified captures from `zerogpt.com` (Dec 25, 2026). Matching Q1 before capture (`100% AI`, `396/396` words flagged): [`zerogpt-before-100ai-wide.png`](docs/assets/zerogpt-before-100ai-wide.png).
+>
 > - **Full 25-page `.docx` upload** (`15,000`-char ZeroGPT window, including untouched cover page, tables, and faculty prompts): dropped from `86.3% AI` (*"AI/GPT Generated"*) to `31.9% AI` (*"Most Likely Human written"*).
 > - **All 5 answer sections (`Q1`–`Q5`):** Individually, each dropped from `100.0% AI` (`isHuman: 0`) to `0.0% AI` (`0` words flagged, `isHuman: 100`, *"Your Text is Human written"*): Q1 `0/347`, Q2 `0/355`, Q3 `0/224`, Q4 `0/267`, Q5 `0/252`. Combined Q1–Q5 (`1,445w`) scored `0.0% AI` on the gauge (`17/1,445` words flagged in API, *"Most Likely Human written"*).
 > - **Caveats:** GPTZero Model `5.0b` still flagged the cover-heavy truncated upload (`9,999` chars) as `100% AI`, and 2-bit quantized rewrites need manual grammar proofreading before submission. No tool guarantees `0%` across every detector.
@@ -118,6 +119,7 @@ npm run build       # Production Next.js build
 4. Deploy. All API routes run on the Node.js runtime (`mammoth`, `unpdf`, `docx`, and `@google/genai` are server-side only; `serverExternalPackages` is configured in `next.config.ts`).
 
 > **Note on external AI detectors & `morluto/rea`:**
+>
 > - **Solvely** documents weak-supervision dual `ModernBERT-base` encoders (`Document V2` + `Sentence V1` prev/target/next context), `Calibration V2` logistic calibration, and `Heatmap V2` sentence tagging. **GPTZero Model 5 / 5.0b** classifies `pure_ai`, `ai_paraphrased`, `polished`, and `concatenated` documents via token-to-document embeddings alongside 10 Wikipedia-derived `AI Patterns` and top `AI Vocab` phrases. **ZeroGPT DeepAnalyse™** runs a 5-stage macro → sentence → micro pipeline scoring `Pure AI`, `Humanized`, and `Polished by AI`.
 > - **Gemini SynthID-Text:** Google embeds statistical n-gram watermarks in Gemini outputs via tournament sampling with no API disable toggle. Configuring a free non-Gemini key (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `CEREBRAS_API_KEY`) switches Stage 2 of **Deep Pivot** to an open-weight model family (e.g. Llama 3.3).
 > - **[`morluto/rea`](https://github.com/morluto/rea):** REA is a local binary/bundle/network reverse-engineering MCP toolkit (Hopper/Ghidra/IDA/Kuna/JS bundles); it cannot inspect remote server-side detector weights behind Solvely, GPTZero, or ZeroGPT.
