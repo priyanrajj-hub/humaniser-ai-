@@ -234,7 +234,7 @@ async function generateWithFallback(params: {
               config: {
                 systemInstruction: params.systemInstruction,
                 temperature: params.temperature,
-                topP: params.temperature >= 0.8 ? 0.95 : 1.0,
+                topP: params.temperature >= 0.7 ? 0.9 : 1.0,
                 responseMimeType: "application/json",
                 responseJsonSchema: params.responseJsonSchema,
                 // gemini-3.8-flash supports LOW / MEDIUM / HIGH (MINIMAL returns an error).
@@ -329,7 +329,7 @@ export function createGeminiClient(options?: {
         openaiModel,
         contents: userPrompt,
         systemInstruction: systemPrompt,
-        temperature: 1.0,
+        temperature: 0.75,
         responseJsonSchema: RewriteJsonSchema,
         timeoutMs,
       });

@@ -8,6 +8,8 @@ interface UploadPanelProps {
   parsedDoc: ParsedDocument | null;
   tone: Tone;
   onToneChange: (tone: Tone) => void;
+  paragraphsOnly: boolean;
+  onParagraphsOnlyChange: (val: boolean) => void;
   writingSample: string;
   onWritingSampleChange: (sample: string) => void;
   onFileSelected: (file: File) => void;
@@ -53,6 +55,8 @@ export function UploadPanel({
   parsedDoc,
   tone,
   onToneChange,
+  paragraphsOnly,
+  onParagraphsOnlyChange,
   writingSample,
   onWritingSampleChange,
   onFileSelected,
@@ -300,6 +304,20 @@ export function UploadPanel({
               );
             })}
           </div>
+          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+            <input
+              id="paragraphs-only"
+              name="paragraphs-only"
+              type="checkbox"
+              checked={paragraphsOnly}
+              onChange={(e) => onParagraphsOnlyChange(e.target.checked)}
+              disabled={isRunning}
+              className="mt-0.5 accent-accent"
+            />
+            <span>
+              <span className="font-medium text-ink">Keep lists &amp; tables locked</span> — rewrite prose paragraphs only so instructions, tasks, and test cases stay verbatim.
+            </span>
+          </label>
         </div>
 
         <div className="flex flex-col">

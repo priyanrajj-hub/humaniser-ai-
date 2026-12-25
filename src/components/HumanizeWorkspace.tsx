@@ -62,6 +62,7 @@ export function HumanizeWorkspace() {
   const [parsedDoc, setParsedDoc] = useState<ParsedDocument | null>(null);
   const [blocks, setBlocks] = useState<ProcessedBlock[]>([]);
   const [tone, setTone] = useState<Tone>("academic");
+  const [paragraphsOnly, setParagraphsOnly] = useState(false);
   const [writingSample, setWritingSample] = useState("");
   const [isParsing, setIsParsing] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
@@ -150,10 +151,23 @@ export function HumanizeWorkspace() {
     setError(null);
     setIsRunning(true);
     setHasCompleted(false);
-    const initialBlocks = toInitialBlocks(parsedDoc);
+    const effectiveBlocks = paragraphsOnly
+      ? parsedDoc.blocks.map((b) =>
+          b.type === "paragraph" ? b : { ...b, rewritable: false },
+        )
+      : parsedDoc.blocks;
+    const initialBlocks = effectiveBlocks.map((b) => ({
+      ...b,
+      originalText: b.text,
+      originalRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+      rewrittenText: b.text,
+      rewrittenRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+      status: b.rewritable ? ("pending" as const) : ("locked" as const),
+      attempts: 0,
+    }));
     setBlocks(initialBlocks);
 
-    const chunks = buildChunks(parsedDoc.blocks);
+    const chunks = buildChunks(effectiveBlocks);
     if (chunks.length === 0) {
       setIsRunning(false);
       setHasCompleted(true);
@@ -429,6 +443,8 @@ export function HumanizeWorkspace() {
         parsedDoc={parsedDoc}
         tone={tone}
         onToneChange={setTone}
+        paragraphsOnly={paragraphsOnly}
+        onParagraphsOnlyChange={setParagraphsOnly}
         writingSample={writingSample}
         onWritingSampleChange={setWritingSample}
         onFileSelected={handleFileSelected}

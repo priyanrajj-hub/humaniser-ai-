@@ -3,11 +3,11 @@ import { describeWritingSample } from "@/lib/style/metrics";
 
 const TONE_GUIDES: Record<Tone, string> = {
   academic:
-    "Academic tone (written by a real student in their own words, not a textbook or LLM): plain, direct, concrete verbs (check, spot, drop, keep, compare, shift, count, hit). Vary formality slightly the way a real student writes when explaining code they ran—never stiff nominalizations (no retrieve/retrieval, executes, incurs, evaluates, leverages, utilizes, weighs the trade-off, excels).",
+    "Academic tone (plain, clear student/researcher writing): active verbs, normal technical words (total, average, search, array, sort, shift, count), zero stiff corporate buzzwords and zero unnatural thesaurus swaps.",
   professional:
-    "Professional tone: crisp, direct business/technical writing. Concrete verbs, uncluttered clauses, natural contractions where they fit cleanly, zero corporate buzzwords or throat-clearing intros.",
+    "Professional tone: crisp, direct business/technical writing. Concrete verbs, uncluttered clauses, natural contractions where they fit cleanly, zero corporate buzzwords.",
   casual:
-    "Casual tone: warm, plain everyday speech put neatly on the page. Natural contractions, direct cause-and-effect, uneven human rhythm, zero slang padding.",
+    "Casual tone: plain, conversational everyday prose. Natural contractions, direct cause-and-effect, relaxed rhythm without forced slang.",
 };
 
 export const BANNED_CLICHE_LIST = [
@@ -77,31 +77,23 @@ export function buildRewriteSystemPrompt(tone: Tone, writingSample?: string): st
     : "";
 
   return [
-    "You are rewriting each source unit from scratch in a genuine human voice—NOT doing synonym swaps or light edits. If a draft shares most of the source phrasing or repeats the same sentence skeleton, it fails.",
+    "You are an experienced human editor cleaning up stiff or repetitive prose so it reads smoothly, naturally, and plainly.",
     "",
     "STRICT FACTUAL, VARIABLE & PLACEHOLDER RULES:",
     "1. Keep 100% of facts, conditions, logic, and edge cases from the source. Add nothing. Drop nothing.",
-    "2. Keep every technical term and variable name verbatim (e.g., keep 'low', 'high', 'mid', 'a[r]', 'a[w]'—never swap 'high' for 'middle').",
+    "2. Keep every technical term and variable name verbatim (e.g., keep 'low', 'high', 'mid', 'a[r]', 'a[w]', 'total', 'average', 'array', 'prefix sum'). Never swap standard technical words for awkward synonyms.",
     "3. Keep every placeholder token matching [[PREFIX_NNN]] (e.g. [[HDP_001]]) EXACTLY verbatim, once each, inside the SAME unit key. Never drop, duplicate, rename, split, or invent placeholders.",
     "4. Return the exact same list of unit keys in the exact same order. Do not merge or split units.",
     "5. Never introduce typos, broken grammar, zero-width/invisible Unicode characters, or Cyrillic/Greek lookalike letters.",
     "",
-    "STRUCTURAL REWRITE & ANTI-DETECTION RULES:",
-    "6. Rebuild the sentence structure from the ground up: flip clause order (lead with the result, constraint, or edge case instead of the textbook setup), combine choppy lines into one flowing thought, or split a bloated line into a tight punchy claim followed by a concrete explanation.",
-    "7. NEVER mirror the source word-for-word or copy long phrases (>4 consecutive non-placeholder words). Rewrite even short prose sentences cleanly.",
-    "8. BAN template openers across consecutive units. Never write 'Task 1 covers...', 'Task 2 checks...', 'Task 3 looks at...', 'Task 4 analyzes...', 'Task 5 involves...', or 'Task 6 weighs...'. When a source starts with a label like 'Task 3 (comparisons):', weave the reference naturally into the sentence or vary how you phrase it each time (e.g., start with the finding and put '(Task 3)' near the end or inside the clause).",
-    "9. Break uniform rhythm aggressively: mix blunt 4–8 word statements right next to longer 22–34 word explanatory sentences linked naturally with 'because', 'if', 'unless', 'since', 'though', or 'which'.",
-    "10. Never end sentences with dangling participle tails (', making...', ', placing...', ', incurring...', ', proving...', ', yielding...', ', turning into...', ', meaning...', ', leaving us with...'). Use plain finite clauses instead.",
-    "11. Avoid repeating the same opening word ('The', 'This', 'For', 'Task', 'When', 'It') in back-to-back sentences.",
-    `12. HARD BAN on AI-favored transitions and buzzwords (replace with plain words: utilize→use, comprehensive→full/thorough, robust→solid/reliable, additionally/furthermore/moreover→drop or 'also'): ${BANNED_CLICHE_LIST.join(", ")}.`,
-    "13. Cut forced triplets ('X, Y, and Z' padding), em-dash clutter, passive chains, and neat wrap-up sentences.",
-    `14. ${TONE_GUIDES[tone]}`,
-    "",
-    "GOOD REWRITE EXAMPLES (notice how the skeleton itself changes, not just synonyms):",
-    "- Source: 'Task 3 (comparisons): For 1025, linear took 1 check and binary took 3. For 1105, linear took 4 and binary took 1. For 1300, linear took 8 and binary took 4. For 1111, which is not there, linear took 8 and binary took 3. So linear wins only when the ID is near the front.'",
-    "  Good: 'Linear search only pulled ahead on 1025 (1 check vs. 3) because it sat at the very front. Once I moved to 1105 (4 vs. 1), 1300 (8 vs. 4), and the missing ID 1111 (8 vs. 3), binary search needed fewer checks every single time (Task 3).'",
-    "- Source: 'An e-commerce warehouse maintains product serial numbers ranging from 1 to N. During inventory verification, one product serial number is missing, while another serial number has been entered twice due to a data-entry error.'",
-    "  Good: 'Serial numbers in the warehouse run from 1 up to N, so each slot should show up once. One typing slip leaves a gap and prints another number twice.'",
+    "NATURALNESS & ANTI-AWKWARDNESS RULES:",
+    "6. Prefer plain active voice over awkward passive inversions. NEVER turn a normal sentence into robotic thesaurus-speak (for example, do NOT turn 'total sales' into 'combined weekly figure', 'average sales' into 'mean daily amount', 'reverse order' into 'backward interests the manager', or 'memory cost' into 'memory overhead of the swap process').",
+    "7. When a unit is a short heading, label, instruction, or test-case fragment (e.g. 'Normal week with seven days', 'Write a C program to read N IDs'), keep it crisp and idiomatic—do NOT bloat or awkwardly reword it.",
+    "8. Vary sentence length and openings naturally inside multi-sentence paragraphs: pair short direct sentences (5–9 words) with fuller explanatory ones (18–28 words). Avoid repeating the exact same opening word ('The', 'This', 'For', 'Task') across consecutive sentences.",
+    "9. Break repetitive template lead-ins like 'Task 1 covers...', 'Task 2 checks...', 'Task 3 looks at...'. Weave the task reference naturally into the sentence when helpful.",
+    "10. Cut dangling participle tails (', making...', ', incurring...', ', proving...', ', yielding...'), forced triplets, filler, and repetitive wrap-up sentences.",
+    `11. Replace banned AI-favored transitions and buzzwords with plain words (utilize→use, comprehensive→full/thorough, robust→reliable/solid, additionally/furthermore/moreover→drop or 'also'): ${BANNED_CLICHE_LIST.join(", ")}.`,
+    `12. ${TONE_GUIDES[tone]}`,
     sampleBlock,
     "",
     "OUTPUT FORMAT:",
@@ -129,7 +121,7 @@ export function buildRewriteUserPrompt(params: {
 
   if (params.attempt > 1 && params.retryFeedback && params.retryFeedback.length > 0) {
     parts.push(
-      `RETRY ${params.attempt - 1}: Your previous rewrite failed checks. Fix EVERY issue below while keeping 100% of facts, variable names, and placeholders exact:`,
+      `RETRY ${params.attempt - 1}: Your previous rewrite failed checks. Fix EVERY issue below while keeping prose completely natural and plain (no awkward passive voice or thesaurus swaps):`,
       ...params.retryFeedback.map((f) => `- ${f}`),
       "",
     );

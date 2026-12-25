@@ -8,7 +8,6 @@ import type {
 import { validateAndRestorePlaceholders } from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
 import {
-  computeBigramOverlap,
   computeStyleMetrics,
   detectTemplateOpeners,
   evaluateStyleWarnings,
@@ -80,28 +79,22 @@ export async function verifyChunkRewrite(params: {
   }
 
   const combinedRewritten = restoredPairs.map((p) => p.rewritten).join("\n\n");
-  const combinedOriginal = restoredPairs.map((p) => p.original).join("\n\n");
   const metrics = computeStyleMetrics(combinedRewritten);
   const styleWarnings = evaluateStyleWarnings(metrics);
 
-  // On attempt 1 only, nudge one genuine structural retry if the rewrite stayed too close
-  // to the source phrasing, repeated "Task N covers..." templates, or left banned clichés.
+  // On attempt 1 only, nudge one cleanup retry if banned AI clichés or repeated
+  // "Task N covers..." templates remain. Do NOT force low bigram overlap (which pushes
+  // small LLMs into awkward passive voice and thesaurus swaps).
   const styleRetryReasons: string[] = [];
   if ((params.attempt ?? 1) === 1 && failureReasons.length === 0) {
     if (metrics.clicheHits.length > 0) {
       const banned = metrics.clicheHits.map((c) => `"${c.phrase}"`).join(", ");
-      styleRetryReasons.push(`Replace banned AI-favored word(s): ${banned}.`);
+      styleRetryReasons.push(`Replace banned AI-favored word(s) with plain words: ${banned}.`);
     }
     const templates = detectTemplateOpeners(combinedRewritten);
     if (templates.length >= 2) {
       styleRetryReasons.push(
-        `Break repeated template openers (${templates.slice(0, 3).join("; ")}). Vary clause order and move task labels inside sentences.`,
-      );
-    }
-    const overlap = computeBigramOverlap(combinedOriginal, combinedRewritten);
-    if (metrics.wordCount >= 35 && overlap > 0.45) {
-      styleRetryReasons.push(
-        `Phrasing is still too close to source (${Math.round(overlap * 100)}% shared word pairs). Rebuild sentence structure from scratch instead of swapping individual words.`,
+        `Break repeated template openers (${templates.slice(0, 3).join("; ")}). Vary sentence openings naturally.`,
       );
     }
   }
