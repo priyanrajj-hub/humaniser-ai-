@@ -68,6 +68,11 @@ export async function parseDocxBuffer(buffer: Buffer): Promise<{
     .map((m) => m.message)
     .slice(0, 10);
 
+  const MAX_EXPANDED_HTML_BYTES = 15 * 1024 * 1024;
+  if (Buffer.byteLength(result.value, "utf8") > MAX_EXPANDED_HTML_BYTES) {
+    throw new Error("Expanded .docx content exceeds safe processing limit (15 MB).");
+  }
+
   const root = parseHtml(result.value, { blockTextElements: { pre: true } });
   const blocks: DocBlock[] = [];
   let sectionIndex = 0;

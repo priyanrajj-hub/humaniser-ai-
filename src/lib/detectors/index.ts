@@ -5,6 +5,7 @@ import type {
   DetectorStatus,
 } from "@/lib/types";
 import { getDefaultGeminiModel } from "@/lib/llm/gemini";
+import { sanitizeErrorMessage } from "@/lib/security";
 
 export function getDetectorStatus(): DetectorStatus {
   return {
@@ -59,7 +60,7 @@ export async function runDetectorCheck(
           configured: true,
           isEstimate: true,
           label: "GPTZero estimate",
-          error: `GPTZero returned HTTP ${response.status}${body ? `: ${body.slice(0, 180)}` : ""}`,
+          error: `GPTZero returned HTTP ${response.status}${body ? `: ${sanitizeErrorMessage(body).slice(0, 140)}` : ""}`,
         };
       }
 
@@ -108,7 +109,7 @@ export async function runDetectorCheck(
         configured: true,
         isEstimate: true,
         label: "GPTZero estimate",
-        error: err instanceof Error ? err.message : "Failed to reach GPTZero API.",
+        error: sanitizeErrorMessage(err, "Failed to reach GPTZero API."),
       };
     }
   }
@@ -144,7 +145,7 @@ export async function runDetectorCheck(
         configured: true,
         isEstimate: true,
         label: "Sapling estimate",
-        error: `Sapling returned HTTP ${response.status}${body ? `: ${body.slice(0, 180)}` : ""}`,
+        error: `Sapling returned HTTP ${response.status}${body ? `: ${sanitizeErrorMessage(body).slice(0, 140)}` : ""}`,
       };
     }
 
@@ -186,7 +187,7 @@ export async function runDetectorCheck(
       configured: true,
       isEstimate: true,
       label: "Sapling estimate",
-      error: err instanceof Error ? err.message : "Failed to reach Sapling API.",
+      error: sanitizeErrorMessage(err, "Failed to reach Sapling API."),
     };
   }
 }

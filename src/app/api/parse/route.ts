@@ -1,10 +1,36 @@
 import { NextResponse } from "next/server";
 import { parseDocument } from "@/lib/parsing";
+import { checkRateLimit, getClientIp, sanitizeErrorMessage } from "@/lib/security";
 import { MAX_FILE_BYTES } from "@/lib/types";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit({
+    ip: getClientIp(req),
+    bucket: "parse",
+    maxRequests: 30,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many upload requests. Please wait before retrying." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
+
+  const contentLengthHeader = req.headers.get("content-length");
+  if (contentLengthHeader) {
+    const len = Number.parseInt(contentLengthHeader, 10);
+    // Allow modest multipart envelope overhead above 4 MB
+    if (Number.isFinite(len) && len > MAX_FILE_BYTES + 256 * 1024) {
+      return NextResponse.json(
+        { error: "File exceeds the 4 MB upload limit." },
+        { status: 413 },
+      );
+    }
+  }
+
   try {
     const formData = await req.formData();
     const file = formData.get("file");
@@ -28,9 +54,13 @@ export async function POST(req: Request) {
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const parsed = await parseDocument(buffer, file.name, file.type);
-    return NextResponse.json(parsed);
+    return NextResponse.json(parsed, {
+      headers: { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" },
+    });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to parse document.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json(
+      { error: sanitizeErrorMessage(err, "Failed to parse document.") },
+      { status: 400 },
+    );
   }
 }

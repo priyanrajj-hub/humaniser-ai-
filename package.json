@@ -18,11 +18,11 @@
     "lucide-react": "^0.540.0",
     "mammoth": "^1.13.1",
     "next": "^16.5.3",
-    "node-html-parser": "^7.0.1",
+    "node-html-parser": "^9.0.23",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "unpdf": "^3.1.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",

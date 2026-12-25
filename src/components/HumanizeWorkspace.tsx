@@ -53,7 +53,7 @@ export function HumanizeWorkspace() {
     gptzero: false,
     sapling: false,
     geminiConfigured: true,
-    geminiModel: "gemini-3.8-flash",
+    geminiModel: "gemini-3.5-flash-lite",
   });
   const [parsedDoc, setParsedDoc] = useState<ParsedDocument | null>(null);
   const [blocks, setBlocks] = useState<ProcessedBlock[]>([]);

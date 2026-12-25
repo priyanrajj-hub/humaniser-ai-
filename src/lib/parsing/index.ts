@@ -1,4 +1,5 @@
 import { MAX_FILE_BYTES, type ParsedDocument } from "@/lib/types";
+import { validateFileMagicBytes } from "@/lib/security";
 import { parseDocxBuffer } from "./docx-parser";
 import { parsePdfBuffer } from "./pdf-parser";
 import { countDocumentWords } from "./serialize";
@@ -36,6 +37,7 @@ export async function parseDocument(
   }
 
   const format = detectFormat(filename, mimeType);
+  validateFileMagicBytes(buffer, format);
   let warnings: string[] = [];
   let pageCount: number | undefined;
   let blocks;

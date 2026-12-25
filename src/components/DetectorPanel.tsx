@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { runLocalOnnxDetector, type LocalOnnxResult } from "@/lib/detectors/local-onnx";
+import { runLocalStyleAudit } from "@/lib/style/sentence-audit";
 import type { DetectorProvider, DetectorResult, DetectorStatus } from "@/lib/types";
 
 interface DetectorPanelProps {
@@ -8,20 +10,67 @@ interface DetectorPanelProps {
   getText: () => string;
 }
 
+type TabId = "style" | "onnx" | "api";
+
 export function DetectorPanel({ status, getText }: DetectorPanelProps) {
+  const [tab, setTab] = useState<TabId>("style");
+
+  // Local free style audit
+  const [styleRan, setStyleRan] = useState(false);
+  const [styleSnapshot, setStyleSnapshot] = useState("");
+  const styleAudit = useMemo(
+    () => (styleRan ? runLocalStyleAudit(styleSnapshot) : null),
+    [styleRan, styleSnapshot],
+  );
+
+  // Free in-browser ONNX model
+  const [onnxLoading, setOnnxLoading] = useState(false);
+  const [onnxProgress, setOnnxProgress] = useState<{ status: string; progress?: number } | null>(
+    null,
+  );
+  const [onnxError, setOnnxError] = useState<string | null>(null);
+  const [onnxResult, setOnnxResult] = useState<LocalOnnxResult | null>(null);
+
+  // Optional BYO paid API
   const [provider, setProvider] = useState<DetectorProvider>(
     status.gptzero ? "gptzero" : "sapling",
   );
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<DetectorResult | null>(null);
+  const [apiLoading, setApiLoading] = useState(false);
+  const [apiResult, setApiResult] = useState<DetectorResult | null>(null);
 
-  const anyConfigured = status.gptzero || status.sapling;
   const selectedConfigured =
     provider === "gptzero" ? status.gptzero : status.sapling;
 
-  const runCheck = async () => {
-    setLoading(true);
-    setResult(null);
+  const handleRunStyleAudit = () => {
+    setStyleSnapshot(getText());
+    setStyleRan(true);
+  };
+
+  const handleRunOnnx = async () => {
+    setOnnxLoading(true);
+    setOnnxError(null);
+    setOnnxResult(null);
+    setOnnxProgress({ status: "Preparing free browser model..." });
+    try {
+      const res = await runLocalOnnxDetector(getText(), (p) => {
+        setOnnxProgress({ status: p.status, progress: p.progress });
+      });
+      setOnnxResult(res);
+    } catch (err) {
+      setOnnxError(
+        err instanceof Error
+          ? err.message
+          : "Failed to run local ONNX model in the browser.",
+      );
+    } finally {
+      setOnnxLoading(false);
+      setOnnxProgress(null);
+    }
+  };
+
+  const handleRunApiCheck = async () => {
+    setApiLoading(true);
+    setApiResult(null);
     try {
       const res = await fetch("/api/detect", {
         method: "POST",
@@ -29,9 +78,9 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
         body: JSON.stringify({ provider, text: getText() }),
       });
       const data = (await res.json()) as DetectorResult;
-      setResult(data);
+      setApiResult(data);
     } catch (err) {
-      setResult({
+      setApiResult({
         provider,
         configured: selectedConfigured,
         isEstimate: true,
@@ -39,88 +88,281 @@ export function DetectorPanel({ status, getText }: DetectorPanelProps) {
         error: err instanceof Error ? err.message : "Request failed.",
       });
     } finally {
-      setLoading(false);
+      setApiLoading(false);
     }
   };
 
   return (
     <div className="rounded-lg border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-serif text-lg font-medium text-ink">
-            Optional external detector check
+            AI-pattern &amp; detector checks
           </h3>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Pluggable server-side check via GPTZero or Sapling. Results are always labelled as an estimate; no score is shown without a configured API key.
+            Two free built-in checks (zero API keys, nothing leaves your browser for ONNX/style) plus optional paid API plugins.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={provider}
-            onChange={(e) => {
-              setProvider(e.target.value as DetectorProvider);
-              setResult(null);
-            }}
-            className="rounded-md border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-ink focus:border-accent focus:outline-none"
-          >
-            <option value="gptzero">
-              GPTZero {status.gptzero ? "(configured)" : "(no key)"}
-            </option>
-            <option value="sapling">
-              Sapling {status.sapling ? "(configured)" : "(no key)"}
-            </option>
-          </select>
+        <div className="flex rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
           <button
             type="button"
-            disabled={!selectedConfigured || loading}
-            onClick={runCheck}
-            className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={() => setTab("style")}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              tab === "style"
+                ? "bg-surface text-ink shadow-xs"
+                : "text-ink-muted hover:text-ink"
+            }`}
           >
-            {loading ? "Checking..." : "Run estimate"}
+            Free style audit
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("onnx")}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              tab === "onnx"
+                ? "bg-surface text-ink shadow-xs"
+                : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            Free ONNX detector
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("api")}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              tab === "api"
+                ? "bg-surface text-ink shadow-xs"
+                : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            BYO API (optional)
           </button>
         </div>
       </div>
 
-      {!anyConfigured && (
-        <p className="mt-3 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
-          Disabled: set <code className="font-mono text-[11px]">GPTZERO_API_KEY</code> or{" "}
-          <code className="font-mono text-[11px]">SAPLING_API_KEY</code> in{" "}
-          <code className="font-mono text-[11px]">.env.local</code> to enable live third-party estimates.
-        </p>
-      )}
+      {/* TAB 1: Free deterministic local style audit */}
+      {tab === "style" && (
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Flags AI-favored clichés, repeated openings, passive chains, forced triplets, and flat sentence-length runs. Instant, offline, never shows a fake percentage.
+            </p>
+            <button
+              type="button"
+              onClick={handleRunStyleAudit}
+              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+            >
+              {styleRan ? "Refresh style audit" : "Run free style audit"}
+            </button>
+          </div>
 
-      {result && result.error && (
-        <p className="mt-3 rounded-md border border-bad-border bg-bad-bg px-3 py-2 text-xs text-bad-ink">
-          {result.error}
-        </p>
-      )}
-
-      {result &&
-        result.configured &&
-        !result.error &&
-        typeof result.estimatedAiScore === "number" && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-paper px-4 py-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
-                  {result.label}
-                </span>
-                <span className="rounded border border-warn-border bg-warn-bg px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warn-ink">
-                  estimate
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-ink-muted">
-                {result.verdict ? `Verdict: ${result.verdict}` : "Third-party statistical estimate"}
-                {result.modelVersion ? ` · Model: ${result.modelVersion}` : ""}
+          {styleAudit && (
+            <div className="space-y-2">
+              <p className="rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+                {styleAudit.summaryNote}
               </p>
+              <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                {styleAudit.sentences.map((s) => (
+                  <div
+                    key={s.index}
+                    className={`rounded-md border px-3 py-2 text-xs leading-relaxed ${
+                      s.severity === "strong"
+                        ? "border-bad-border bg-bad-bg/60 text-ink"
+                        : s.severity === "mild"
+                          ? "border-warn-border bg-warn-bg/70 text-ink"
+                          : "border-line bg-paper text-ink-muted"
+                    }`}
+                  >
+                    <p>{s.sentence}</p>
+                    {s.reasons.length > 0 && (
+                      <p className="mt-1 font-mono text-[10px] text-ink-subtle">
+                        {s.wordCount}w · {s.reasons.join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="font-mono text-2xl font-semibold text-ink">
-              {result.estimatedAiScore.toFixed(1)}%
-              <span className="ml-1 text-xs font-normal text-ink-muted">AI likelihood</span>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: Free in-browser open-source ONNX detector */}
+      {tab === "onnx" && (
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Runs open-source <code className="font-mono text-[11px]">onnx-community/chatgpt-detector-roberta-ONNX</code> (quantized, ~125 MB downloaded once and cached by your browser). Zero cost and zero data uploaded.
+            </p>
+            <button
+              type="button"
+              disabled={onnxLoading}
+              onClick={handleRunOnnx}
+              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+            >
+              {onnxLoading ? "Running model..." : "Run free ONNX estimate"}
+            </button>
+          </div>
+
+          {onnxProgress && (
+            <div className="rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+              <div className="flex justify-between gap-2">
+                <span>{onnxProgress.status}</span>
+                {typeof onnxProgress.progress === "number" && (
+                  <span className="font-mono">{onnxProgress.progress}%</span>
+                )}
+              </div>
+              {typeof onnxProgress.progress === "number" && (
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{ width: `${Math.min(100, onnxProgress.progress)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {onnxError && (
+            <p className="rounded-md border border-bad-border bg-bad-bg px-3 py-2 text-xs text-bad-ink">
+              {onnxError}
+            </p>
+          )}
+
+          {onnxResult && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-paper px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+                      Open-source RoBERTa ({onnxResult.label})
+                    </span>
+                    <span className="rounded border border-warn-border bg-warn-bg px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warn-ink">
+                      estimate
+                    </span>
+                  </div>
+                  <p className="mt-1 max-w-xl text-[11px] text-ink-muted">
+                    {onnxResult.caveat}
+                  </p>
+                </div>
+                <div className="font-mono text-2xl font-semibold text-ink">
+                  {onnxResult.estimatedAiScore.toFixed(1)}%
+                  <span className="ml-1 text-xs font-normal text-ink-muted">AI-like</span>
+                </div>
+              </div>
+
+              {onnxResult.chunks.length > 1 && (
+                <div className="space-y-1.5">
+                  {onnxResult.chunks.map((ch, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 rounded border border-line bg-paper px-3 py-1.5 text-xs"
+                    >
+                      <span className="truncate text-ink-muted">
+                        Window {idx + 1}: {ch.excerpt}
+                      </span>
+                      <span className="shrink-0 font-mono text-ink">
+                        {ch.aiScore.toFixed(1)}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: Optional paid external APIs */}
+      {tab === "api" && (
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Optional pluggable APIs if you later add your own paid GPTZero or Sapling key. Keys stay server-side; no score is shown when unconfigured.
+            </p>
+            <div className="flex items-center gap-2">
+              <select
+                value={provider}
+                onChange={(e) => {
+                  setProvider(e.target.value as DetectorProvider);
+                  setApiResult(null);
+                }}
+                className="rounded-md border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-ink focus:border-accent focus:outline-none"
+              >
+                <option value="gptzero">
+                  GPTZero {status.gptzero ? "(configured)" : "(paid · no key)"}
+                </option>
+                <option value="sapling">
+                  Sapling {status.sapling ? "(configured)" : "(paid · no key)"}
+                </option>
+              </select>
+              <button
+                type="button"
+                disabled={!selectedConfigured || apiLoading}
+                onClick={handleRunApiCheck}
+                className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {apiLoading ? "Checking..." : "Run estimate"}
+              </button>
             </div>
           </div>
-        )}
+
+          {!selectedConfigured && (
+            <p className="rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
+              Not configured. Both GPTZero and Sapling require paid API plans—use the free{" "}
+              <button
+                type="button"
+                onClick={() => setTab("style")}
+                className="font-medium text-accent underline underline-offset-2"
+              >
+                style audit
+              </button>{" "}
+              or{" "}
+              <button
+                type="button"
+                onClick={() => setTab("onnx")}
+                className="font-medium text-accent underline underline-offset-2"
+              >
+                ONNX detector
+              </button>{" "}
+              tabs instead.
+            </p>
+          )}
+
+          {apiResult?.error && (
+            <p className="rounded-md border border-bad-border bg-bad-bg px-3 py-2 text-xs text-bad-ink">
+              {apiResult.error}
+            </p>
+          )}
+
+          {apiResult &&
+            apiResult.configured &&
+            !apiResult.error &&
+            typeof apiResult.estimatedAiScore === "number" && (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-paper px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+                      {apiResult.label}
+                    </span>
+                    <span className="rounded border border-warn-border bg-warn-bg px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warn-ink">
+                      estimate
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {apiResult.verdict ? `Verdict: ${apiResult.verdict}` : "Third-party estimate"}
+                    {apiResult.modelVersion ? ` · Model: ${apiResult.modelVersion}` : ""}
+                  </p>
+                </div>
+                <div className="font-mono text-2xl font-semibold text-ink">
+                  {apiResult.estimatedAiScore.toFixed(1)}%
+                  <span className="ml-1 text-xs font-normal text-ink-muted">AI likelihood</span>
+                </div>
+              </div>
+            )}
+        </div>
+      )}
     </div>
   );
 }

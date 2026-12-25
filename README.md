@@ -9,22 +9,34 @@ There is no database. Uploaded documents and generated rewrites are processed in
 1. **Parse (max 4 MB):** Extracts structured blocks (headings, paragraphs, ordered/unordered lists, tables, and fenced code blocks) using `mammoth` (`.docx`), `unpdf` (`.pdf`), or plain-text/Markdown parsing (`.txt`/`.md`). Code blocks and headings stay locked.
 2. **Lock protected items:** Single-pass span-interval locking replaces code, equations/Big-O/array literals, URLs, emails, citations, quoted strings, dates, structured IDs/roll numbers, proper names, and numbers/currency/percentages with collision-free placeholders (`[[HDP_001]]`, ...).
 3. **Section-aware chunking:** Groups rewritable prose units by section into 300–500 word chunks and passes the previous chunk's trailing sentences as read-only continuity context.
-4. **Rewrite (Gemini API):** Calls Google's current stable free-tier Flash model (`gemini-3.8-flash` by default, configurable via `GEMINI_MODEL`) through a concurrency-limited server-side queue with exponential backoff and jitter on HTTP `429`/transient errors. Rewrites vary sentence length and openings, cut filler/stock transitions/forced triplets/repetitive summaries, match the selected tone (`academic`, `professional`, or `casual`) and optional writing sample cadence, and forbid typos, hidden characters, or lookalike letters.
+4. **Rewrite (Gemini API):** Calls Google's fast free-tier Flash-Lite model (`gemini-3.5-flash-lite` by default, with automatic fallback to `gemini-3.6-flash` and `gemini-3.8-flash`, configurable via `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS`) through a concurrency-limited server-side queue with exponential backoff and jitter on HTTP `429`/`503`/transient errors. Rewrites vary sentence length and openings, preserve exact variable names and technical terms, ban dangling participle tails and stock transitions, cut filler/forced triplets/repetitive summaries, match the selected tone (`academic`, `professional`, or `casual`) and optional writing sample cadence, and forbid typos, hidden characters, or lookalike letters.
 5. **Verify:**
    - Deterministic checks confirm every placeholder appears verbatim once (no dropped, duplicated, or invented tokens) and no zero-width/bidi/homoglyph characters were introduced.
-   - A second Gemini call (`temperature: 0.0`) compares the restored rewrite against the source for meaning preservation, dropped facts, added facts, and altered terms.
+   - A second Gemini call (`temperature: 0.0`) compares the restored rewrite against the source for meaning preservation, dropped facts, added facts, and altered terms/variable names.
    - Failed chunks retry up to **2 times** (3 total attempts) with the exact failure feedback; if still failing, the original text is kept and flagged in the UI.
-6. **Review & export:** Side-by-side original vs. rewrite viewer with word-level diff highlights, inline editing, single-paragraph regeneration, deterministic readability/sentence-variety metrics, optional external AI-detector estimates (GPTZero or Sapling), `.docx` export (`docx` library), `.txt`/Markdown export, and copy button.
+6. **Free AI-pattern & detector checks (no paid API required):**
+   - **Free style audit (instant, offline):** Deterministic sentence-level flags for AI-favored wording, repeated openings, uniform cadence runs, passive chains, and forced triplets (explicitly not a detector percentage).
+   - **Free ONNX detector (in-browser, zero key):** Lazily runs quantized `onnx-community/chatgpt-detector-roberta-ONNX` (`~125 MB`, cached by the browser) via Transformers.js inside the browser. Nothing is uploaded to any third-party detector. Always labelled as an `estimate` with HC3/ChatGPT-era model caveats.
+   - **Optional BYO APIs:** Pluggable server-side GPTZero v2 and Sapling v1 checks stay disabled with no fabricated score unless you supply your own API key.
+7. **Review & export:** Side-by-side original vs. rewrite viewer with word-level diff highlights, inline editing, single-paragraph regeneration, deterministic readability/sentence-variety metrics, `.docx` export (`docx` library), `.txt`/Markdown export, and copy button.
 
 ## Gemini model choice (checked Dec 2026)
 
 Per [Google AI for Developers models](https://ai.google.dev/gemini-api/docs/models) and [pricing](https://ai.google.dev/gemini-api/docs/pricing):
 
-- `gemini-3.8-flash` (default) — current stable free-tier Flash model (`thinkingLevel: "low"`, since `"minimal"` is rejected by `gemini-3.8-flash`).
-- `gemini-3.6-flash` — previous-generation stable free-tier Flash model.
-- `gemini-3.5-flash-lite` — fastest high-throughput free-tier Flash-Lite model (`gemini-2.5-flash` is deprecated and auto-routes here).
+- `gemini-3.5-flash-lite` (default) — fastest high-throughput free-tier Flash-Lite model (`gemini-2.5-flash` is deprecated and auto-routes here); keeps multi-chunk serverless runs comfortably within Vercel timeouts.
+- `gemini-3.6-flash` — stable free-tier Flash model (automatic fallback #1).
+- `gemini-3.8-flash` — most capable free-tier Flash model (automatic fallback #2; uses `thinkingLevel: "low"`, since `"minimal"` is rejected by `gemini-3.8-flash`).
 
 All API keys remain strictly server-side in environment variables.
+
+## Security hardening
+
+- Strict HTTP headers in `next.config.ts`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and `poweredByHeader: false`.
+- Upload validation: 4 MB limit enforced both on `Content-Length` and `File.size`, magic-byte checks (`PK` ZIP/OOXML for `.docx`, `%PDF-` for `.pdf`, NUL-byte rejection for `.txt`/`.md`), and a 15 MB expanded HTML cap against `.docx` ZIP bombs.
+- Per-IP sliding-window rate limits on `/api/parse`, `/api/humanize`, `/api/regenerate`, and `/api/detect`.
+- Zod v4 schema bounds on all request payloads, download filename sanitization against path traversal/CRLF injection, and API-key/token redaction on upstream error messages.
+- `npm audit --omit=dev`: 0 vulnerabilities (upgraded `zod` and `node-html-parser`).
 
 ## Local setup
 
