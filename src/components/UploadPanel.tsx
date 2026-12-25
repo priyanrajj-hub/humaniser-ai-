@@ -1,0 +1,330 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { FileText, Upload, X } from "lucide-react";
+import { MAX_FILE_BYTES, type ParsedDocument, type Tone } from "@/lib/types";
+
+interface UploadPanelProps {
+  parsedDoc: ParsedDocument | null;
+  tone: Tone;
+  onToneChange: (tone: Tone) => void;
+  writingSample: string;
+  onWritingSampleChange: (sample: string) => void;
+  onFileSelected: (file: File) => void;
+  onPasteSubmitted: (text: string) => void;
+  onClearDocument: () => void;
+  onRunHumanize: () => void;
+  isParsing: boolean;
+  isRunning: boolean;
+  geminiConfigured: boolean;
+  geminiModel: string;
+  error: string | null;
+}
+
+const TONE_OPTIONS: { value: Tone; label: string; desc: string }[] = [
+  {
+    value: "academic",
+    label: "Academic",
+    desc: "Grounded, analytical prose without stiff filler or slang.",
+  },
+  {
+    value: "professional",
+    label: "Professional",
+    desc: "Direct, plain business and technical writing.",
+  },
+  {
+    value: "casual",
+    label: "Casual",
+    desc: "Conversational, clear everyday cadence with natural contractions.",
+  },
+];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function UploadPanel({
+  parsedDoc,
+  tone,
+  onToneChange,
+  writingSample,
+  onWritingSampleChange,
+  onFileSelected,
+  onPasteSubmitted,
+  onClearDocument,
+  onRunHumanize,
+  isParsing,
+  isRunning,
+  geminiConfigured,
+  geminiModel,
+  error,
+}: UploadPanelProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const validateAndPassFile = (file: File) => {
+    setLocalError(null);
+    const ext = file.name.toLowerCase().split(".").pop() ?? "";
+    if (!["docx", "pdf", "txt", "md"].includes(ext)) {
+      setLocalError(`Unsupported file ".${ext}". Use .docx, .pdf, .txt, or .md.`);
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      setLocalError(
+        `File is ${formatBytes(file.size)}. Maximum allowed size is 4 MB.`,
+      );
+      return;
+    }
+    onFileSelected(file);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) validateAndPassFile(file);
+  };
+
+  const activeError = localError ?? error;
+
+  const headingCount =
+    parsedDoc?.blocks.filter((b) => b.type === "heading").length ?? 0;
+  const listCount =
+    parsedDoc?.blocks.filter((b) => b.type === "list_item").length ?? 0;
+  const tableCount =
+    parsedDoc?.blocks.filter((b) => b.type === "table").length ?? 0;
+  const codeCount =
+    parsedDoc?.blocks.filter((b) => b.type === "code").length ?? 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Upload or Paste Card */}
+      <div className="rounded-lg border border-line bg-surface p-6">
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-xl font-medium tracking-tight text-ink">
+              1. Source document
+            </h2>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              Nothing is stored on a server or database. Files are parsed in memory (max 4 MB).
+            </p>
+          </div>
+          {!parsedDoc && (
+            <div className="flex rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setPasteMode(false)}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  !pasteMode
+                    ? "bg-surface text-ink shadow-xs"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Upload file
+              </button>
+              <button
+                type="button"
+                onClick={() => setPasteMode(true)}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  pasteMode
+                    ? "bg-surface text-ink shadow-xs"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Paste text
+              </button>
+            </div>
+          )}
+        </div>
+
+        {parsedDoc ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-paper p-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 rounded-md border border-line bg-surface p-2 text-accent">
+                <FileText className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-ink">{parsedDoc.filename}</p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  {parsedDoc.wordCount.toLocaleString()} words · {parsedDoc.blocks.length} blocks
+                  {parsedDoc.pageCount ? ` · ${parsedDoc.pageCount} page${parsedDoc.pageCount > 1 ? "s" : ""}` : ""}
+                  {headingCount > 0 ? ` · ${headingCount} headings` : ""}
+                  {listCount > 0 ? ` · ${listCount} list items` : ""}
+                  {tableCount > 0 ? ` · ${tableCount} tables` : ""}
+                  {codeCount > 0 ? ` · ${codeCount} code blocks (locked)` : ""}
+                </p>
+                {parsedDoc.warnings.length > 0 && (
+                  <p className="mt-1 text-xs text-warn-ink">
+                    Note: {parsedDoc.warnings[0]}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClearDocument}
+              disabled={isRunning}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-50"
+            >
+              <X className="h-3.5 w-3.5" />
+              Replace
+            </button>
+          </div>
+        ) : pasteMode ? (
+          <div className="space-y-3">
+            <textarea
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              rows={8}
+              placeholder="Paste text or Markdown (headings, lists, tables, and fenced code blocks are preserved)..."
+              className="w-full rounded-md border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+            />
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-ink-subtle">
+                {pasteText.trim()
+                  ? `${pasteText.trim().split(/\s+/).length} words`
+                  : "0 words"}
+              </span>
+              <button
+                type="button"
+                disabled={isParsing || !pasteText.trim()}
+                onClick={() => {
+                  setLocalError(null);
+                  onPasteSubmitted(pasteText);
+                }}
+                className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+              >
+                {isParsing ? "Parsing..." : "Load text"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => inputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-6 py-10 text-center transition-colors ${
+              dragging
+                ? "border-accent bg-accent-soft"
+                : "border-line-strong bg-paper hover:border-accent"
+            }`}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".docx,.pdf,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) validateAndPassFile(file);
+                e.target.value = "";
+              }}
+            />
+            <Upload className="h-6 w-6 text-ink-muted" />
+            <p className="mt-3 text-sm font-medium text-ink">
+              {isParsing
+                ? "Extracting structure..."
+                : "Drop a .docx, .pdf, .txt, or .md file here"}
+            </p>
+            <p className="mt-1 text-xs text-ink-subtle">
+              or click to browse · max 4 MB · keeps headings, lists, and tables
+            </p>
+          </div>
+        )}
+
+        {activeError && (
+          <div className="mt-4 rounded-md border border-bad-border bg-bad-bg px-3.5 py-2.5 text-xs text-bad-ink">
+            {activeError}
+          </div>
+        )}
+      </div>
+
+      {/* Controls Card */}
+      <div className="grid gap-6 rounded-lg border border-line bg-surface p-6 md:grid-cols-2">
+        <div>
+          <h2 className="font-serif text-xl font-medium tracking-tight text-ink">
+            2. Tone
+          </h2>
+          <div className="mt-3 space-y-2">
+            {TONE_OPTIONS.map((opt) => {
+              const selected = tone === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onToneChange(opt.value)}
+                  disabled={isRunning}
+                  className={`w-full rounded-md border px-3.5 py-2.5 text-left transition-colors disabled:opacity-60 ${
+                    selected
+                      ? "border-accent bg-accent-soft"
+                      : "border-line bg-paper hover:border-line-strong"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-ink">{opt.label}</span>
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full border ${
+                        selected
+                          ? "border-accent bg-accent"
+                          : "border-line-strong bg-surface"
+                      }`}
+                    />
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink-muted">{opt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col">
+          <h2 className="font-serif text-xl font-medium tracking-tight text-ink">
+            3. Writing sample <span className="text-sm font-sans font-normal text-ink-subtle">(optional)</span>
+          </h2>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Paste 1–2 paragraphs of your own writing so rewrites match your rhythm and phrasing without copying facts.
+          </p>
+          <textarea
+            value={writingSample}
+            onChange={(e) => onWritingSampleChange(e.target.value)}
+            disabled={isRunning}
+            rows={6}
+            placeholder="Example: We ran binary search on eight sorted IDs. It took three checks for the missing value instead of eight."
+            className="mt-3 flex-1 rounded-md border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none disabled:opacity-60"
+          />
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="font-mono text-[11px] text-ink-subtle">
+              Model: {geminiModel}
+              {!geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
+            </span>
+            <button
+              type="button"
+              onClick={onRunHumanize}
+              disabled={!parsedDoc || isRunning || isParsing}
+              className="rounded-md bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isRunning ? "Rewriting & verifying..." : "Humanize document"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

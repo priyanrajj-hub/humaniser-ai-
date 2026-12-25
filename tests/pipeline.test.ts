@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import { RequestQueue } from "@/lib/llm/queue";
+import { parseDocument } from "@/lib/parsing";
+import { runHumanizePipeline } from "@/lib/pipeline/orchestrator";
+import type { HumanizeLLMClient } from "@/lib/pipeline/rewrite";
+import type { MeaningVerification } from "@/lib/types";
+
+describe("request queue and backoff", () => {
+  it("enforces concurrency=1 and retries 429 errors with exponential backoff", async () => {
+    const delays: number[] = [];
+    let running = 0;
+    let maxConcurrent = 0;
+
+    const queue = new RequestQueue({
+      concurrency: 1,
+      minIntervalMs: 0,
+      maxRetries: 3,
+      baseDelayMs: 100,
+      maxDelayMs: 1000,
+      random: () => 0,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    });
+
+    let flakyCalls = 0;
+    const p1 = queue.enqueue(async () => {
+      running += 1;
+      maxConcurrent = Math.max(maxConcurrent, running);
+      try {
+        flakyCalls += 1;
+        if (flakyCalls <= 2) {
+          const err = new Error("429 RESOURCE_EXHAUSTED");
+          (err as Error & { status?: number }).status = 429;
+          throw err;
+        }
+        return "ok-1";
+      } finally {
+        running -= 1;
+      }
+    });
+
+    const p2 = queue.enqueue(async () => {
+      running += 1;
+      maxConcurrent = Math.max(maxConcurrent, running);
+      try {
+        return "ok-2";
+      } finally {
+        running -= 1;
+      }
+    });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toBe("ok-1");
+    expect(r2).toBe("ok-2");
+    expect(maxConcurrent).toBe(1);
+    expect(flakyCalls).toBe(3);
+    expect(delays).toEqual([100, 200]);
+  });
+
+  it("does not retry non-retryable 401 auth errors", async () => {
+    let calls = 0;
+    const queue = new RequestQueue({
+      maxRetries: 3,
+      sleep: async () => {},
+    });
+
+    await expect(
+      queue.enqueue(async () => {
+        calls += 1;
+        const err = new Error("401 Unauthorized API key");
+        (err as Error & { status?: number }).status = 401;
+        throw err;
+      }),
+    ).rejects.toThrow(/401/);
+    expect(calls).toBe(1);
+  });
+});
+
+describe("rewrite and verification pipeline", () => {
+  it("passes on attempt 1 when placeholders and meaning are preserved", async () => {
+    const parsed = await parseDocument(
+      Buffer.from(
+        "The hospital checked patient ID 1105 across 8 records and finished in O(log n) steps.",
+        "utf8",
+      ),
+      "hospital.txt",
+    );
+
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ userPrompt }) {
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        return payload.units.map((u) => ({
+          key: u.key,
+          text: u.text.replace("The hospital checked", "Staff looked up").replace("across", "through"),
+        }));
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "All facts preserved.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "professional",
+      client: mockClient,
+    });
+
+    expect(summary.okChunks).toBe(1);
+    expect(summary.flaggedChunks).toBe(0);
+    expect(blocks[0].status).toBe("ok");
+    expect(blocks[0].attempts).toBe(1);
+    expect(blocks[0].rewrittenText).toContain("Staff looked up");
+    expect(blocks[0].rewrittenText).toContain("1105");
+    expect(blocks[0].rewrittenText).toContain("O(log n)");
+  });
+
+  it("retries up to 2 times when placeholders are dropped, then succeeds on retry 1", async () => {
+    const parsed = await parseDocument(
+      Buffer.from("Linear search scanned 1025 first and took 8 comparisons.", "utf8"),
+      "search.txt",
+    );
+
+    let rewriteCall = 0;
+    const seenFeedback: string[] = [];
+
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ userPrompt, expectedKeys }) {
+        rewriteCall += 1;
+        if (rewriteCall === 2) {
+          seenFeedback.push(userPrompt);
+        }
+        const match = userPrompt.match(/\{\s*"units":[\s\S]*\}/);
+        const payload = JSON.parse(match![0]) as { units: { key: string; text: string }[] };
+        if (rewriteCall === 1) {
+          // Intentionally drop all placeholders on attempt 1
+          return [{ key: expectedKeys[0], text: "Linear search scanned the first item quickly." }];
+        }
+        return payload.units.map((u) => ({
+          key: u.key,
+          text: u.text.replace("Linear search scanned", "The linear scan checked"),
+        }));
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        return {
+          meaningPreserved: true,
+          droppedFacts: [],
+          addedFacts: [],
+          alteredTerms: [],
+          reason: "Equivalent.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(rewriteCall).toBe(2);
+    expect(seenFeedback[0]).toContain("dropped placeholder");
+    expect(summary.retriedChunks).toBe(1);
+    expect(blocks[0].status).toBe("retried");
+    expect(blocks[0].attempts).toBe(2);
+    expect(blocks[0].rewrittenText).toContain("1025");
+    expect(blocks[0].rewrittenText).toContain("8");
+  });
+
+  it("keeps original and flags chunk after failing meaning verification 3 total attempts", async () => {
+    const source = "Binary search works only on sorted records and stops when low exceeds high.";
+    const parsed = await parseDocument(Buffer.from(source, "utf8"), "binary.txt");
+
+    let rewriteCalls = 0;
+    let verifyCalls = 0;
+
+    const mockClient: HumanizeLLMClient = {
+      modelName: "mock-flash",
+      async rewriteUnits({ expectedKeys }) {
+        rewriteCalls += 1;
+        return [
+          {
+            key: expectedKeys[0],
+            text: "Binary search works on any unsorted list and never stops early.",
+          },
+        ];
+      },
+      async verifyMeaning(): Promise<MeaningVerification> {
+        verifyCalls += 1;
+        return {
+          meaningPreserved: false,
+          droppedFacts: ["stops when low exceeds high"],
+          addedFacts: [],
+          alteredTerms: ["sorted -> unsorted"],
+          reason: "Reversed sorted requirement.",
+        };
+      },
+    };
+
+    const { blocks, summary } = await runHumanizePipeline({
+      blocks: parsed.blocks,
+      tone: "academic",
+      client: mockClient,
+    });
+
+    expect(rewriteCalls).toBe(3); // 1 initial + 2 retries
+    expect(verifyCalls).toBe(3);
+    expect(summary.flaggedChunks).toBe(1);
+    expect(blocks[0].status).toBe("flagged_original");
+    expect(blocks[0].rewrittenText).toBe(source);
+    expect(blocks[0].flagReason).toMatch(/Kept original after 3 attempts/i);
+  });
+});

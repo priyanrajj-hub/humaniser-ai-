@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { exportBlocksToDocxBuffer } from "@/lib/export/docx-export";
+import { exportBlocksToText } from "@/lib/export/text-export";
+import { parseDocument } from "@/lib/parsing";
+import { toInitialProcessedBlocks } from "@/lib/pipeline/orchestrator";
+
+describe("export round-trip", () => {
+  it("exports headings, lists, tables, code, and paragraphs to .docx and re-parses cleanly via mammoth", async () => {
+    const md = [
+      "# Weekly Sales Review",
+      "",
+      "The store tracked seven daily totals and reversed the order for management review.",
+      "",
+      "## Summary Points",
+      "",
+      "- Total weekly sales equal 1025 units.",
+      "- Average daily sales reached 146.43 units.",
+      "",
+      "1. Read daily figures.",
+      "2. Reverse the array in place.",
+      "",
+      "| Metric | Value |",
+      "| --- | --- |",
+      "| Maximum | 200 (Day 4) |",
+      "| Minimum | 90 (Day 3) |",
+      "",
+      "```c",
+      "int temp = a[i];",
+      "```",
+    ].join("\n");
+
+    const parsed = await parseDocument(Buffer.from(md, "utf8"), "sales.md");
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    // Simulate a rewritten paragraph
+    const para = processed.find((b) => b.type === "paragraph")!;
+    para.rewrittenText = "Management reviewed seven daily totals shown in reverse order.";
+
+    const docxBuffer = await exportBlocksToDocxBuffer(processed, "Weekly Sales Review");
+    expect(docxBuffer.length).toBeGreaterThan(1000);
+    // Verify ZIP/OOXML magic header (PK)
+    expect(docxBuffer[0]).toBe(0x50);
+    expect(docxBuffer[1]).toBe(0x4b);
+
+    const reparsed = await parseDocument(docxBuffer, "exported.docx");
+    expect(reparsed.blocks.some((b) => b.type === "heading" && b.text === "Weekly Sales Review")).toBe(
+      true,
+    );
+    expect(
+      reparsed.blocks.some(
+        (b) => b.type === "paragraph" && b.text.includes("Management reviewed seven daily totals"),
+      ),
+    ).toBe(true);
+    expect(reparsed.blocks.filter((b) => b.type === "list_item" && !b.ordered)).toHaveLength(2);
+    expect(reparsed.blocks.filter((b) => b.type === "list_item" && b.ordered)).toHaveLength(2);
+    const table = reparsed.blocks.find((b) => b.type === "table");
+    expect(table?.rows?.[0]).toEqual(["Metric", "Value"]);
+    expect(table?.rows?.[1]).toEqual(["Maximum", "200 (Day 4)"]);
+    expect(table?.rows?.[2]).toEqual(["Minimum", "90 (Day 3)"]);
+  });
+
+  it("exports clean markdown/plain text preserving rewritten text, headings, lists, and tables", async () => {
+    const md = [
+      "# Title",
+      "",
+      "Original line.",
+      "",
+      "- Item one.",
+      "- Item two.",
+      "",
+      "| Col A | Col B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+    ].join("\n");
+
+    const parsed = await parseDocument(Buffer.from(md, "utf8"), "doc.md");
+    const processed = toInitialProcessedBlocks(parsed.blocks);
+    processed.find((b) => b.type === "paragraph")!.rewrittenText = "Rewritten line.";
+
+    const out = exportBlocksToText(processed);
+    expect(out).toContain("# Title");
+    expect(out).toContain("Rewritten line.");
+    expect(out).not.toContain("Original line.");
+    expect(out).toContain("- Item one.\n- Item two.");
+    expect(out).toContain("| Col A | Col B |");
+    expect(out).toContain("| --- | --- |");
+  });
+});
