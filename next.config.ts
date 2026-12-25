@@ -18,7 +18,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
-      "connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://cas-bridge.xethub.hf.co",
+      "connect-src 'self' http://127.0.0.1:11434 http://localhost:11434 https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://cas-bridge.xethub.hf.co",
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",
       "base-uri 'self'",

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HumanizeWorkspace } from "@/components/HumanizeWorkspace";
 
 export default function HomePage() {
@@ -23,7 +24,10 @@ export default function HomePage() {
 
       <footer className="mt-12 border-t border-line pt-5 text-xs text-ink-subtle">
         <p>
-          Documents are processed in memory and never stored in a database. External detector checks (GPTZero or Sapling) run only when you configure your own API key and are labelled as estimates.
+          Documents are processed in memory and never stored in a database. External detector checks (GPTZero or Sapling) run only when you configure your own API key and are labelled as estimates.{" "}
+          <Link href="/privacy" className="text-accent underline underline-offset-2">
+            Privacy
+          </Link>
         </p>
       </footer>
     </main>

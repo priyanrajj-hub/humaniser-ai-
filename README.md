@@ -37,6 +37,9 @@ Per [Google AI for Developers models](https://ai.google.dev/gemini-api/docs/mode
 
 All API keys remain strictly server-side in environment variables.
 
+- **Local Ollama connector (`http://127.0.0.1:11434`, loopback-only):** Run unlimited-length documents directly from the browser against local open-weight models—including dedicated fine-tuned **[`jialinyyzz/humanizer-GGUF`](https://huggingface.co/jialinyyzz/humanizer-GGUF)** (`raw: true` exact training prompt, `temperature: 1.0`, `top_p: 0.95`, zero stop strings, zero Gemini SynthID-Text watermark)—with automatic protected-literal checking, Pause/Resume/Stop controls, and paginated `SideBySideDiff` (40 blocks/page) so huge documents stay responsive.
+- **Privacy page & CI:** Added `/privacy` and `.github/workflows/ci.yml` (`npm ci`, `typecheck`, `test`, `build` on every push/PR to `main`).
+
 ## Security hardening
 
 - Strict HTTP headers in `next.config.ts`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and `poweredByHeader: false`.

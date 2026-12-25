@@ -3,6 +3,9 @@
 import { useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { MAX_FILE_BYTES, type ParsedDocument, type RewriteMode, type Tone } from "@/lib/types";
+import type { OllamaModelInfo } from "@/lib/llm/ollama-client";
+
+export type ComputeEngine = "cloud" | "ollama";
 
 interface UploadPanelProps {
   parsedDoc: ParsedDocument | null;
@@ -10,6 +13,16 @@ interface UploadPanelProps {
   onToneChange: (tone: Tone) => void;
   mode: RewriteMode;
   onModeChange: (mode: RewriteMode) => void;
+  engine: ComputeEngine;
+  onEngineChange: (engine: ComputeEngine) => void;
+  ollamaUrl: string;
+  onOllamaUrlChange: (url: string) => void;
+  ollamaModel: string;
+  onOllamaModelChange: (model: string) => void;
+  ollamaModels: OllamaModelInfo[];
+  ollamaError: string | null;
+  isDetectingOllama: boolean;
+  onDetectOllama: () => void;
   paragraphsOnly: boolean;
   onParagraphsOnlyChange: (val: boolean) => void;
   writingSample: string;
@@ -88,6 +101,16 @@ export function UploadPanel({
   onToneChange,
   mode,
   onModeChange,
+  engine,
+  onEngineChange,
+  ollamaUrl,
+  onOllamaUrlChange,
+  ollamaModel,
+  onOllamaModelChange,
+  ollamaModels,
+  ollamaError,
+  isDetectingOllama,
+  onDetectOllama,
   paragraphsOnly,
   onParagraphsOnlyChange,
   writingSample,
@@ -338,6 +361,93 @@ export function UploadPanel({
             })}
           </div>
           <div className="mt-4">
+            <span className="block text-xs font-medium text-ink">Engine</span>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={engine === "cloud"}
+                disabled={isRunning}
+                onClick={() => onEngineChange("cloud")}
+                className={`rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
+                  engine === "cloud"
+                    ? "border-accent bg-accent-soft"
+                    : "border-line bg-paper hover:border-line-strong"
+                }`}
+              >
+                <span className="block text-xs font-medium text-ink">Cloud API</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
+                  Gemini / Groq / OpenRouter keys on server.
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={engine === "ollama"}
+                disabled={isRunning}
+                onClick={() => onEngineChange("ollama")}
+                className={`rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
+                  engine === "ollama"
+                    ? "border-accent bg-accent-soft"
+                    : "border-line bg-paper hover:border-line-strong"
+                }`}
+              >
+                <span className="block text-xs font-medium text-ink">Local Ollama</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
+                  Unlimited, free, local weights (no SynthID-Text).
+                </span>
+              </button>
+            </div>
+            {engine === "ollama" && (
+              <div className="mt-2 space-y-2 rounded-md border border-line bg-paper p-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="ollama-url"
+                    name="ollama-url"
+                    type="url"
+                    value={ollamaUrl}
+                    onChange={(e) => onOllamaUrlChange(e.target.value)}
+                    disabled={isRunning}
+                    placeholder="http://127.0.0.1:11434"
+                    className="min-w-0 flex-1 rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isRunning || isDetectingOllama}
+                    onClick={onDetectOllama}
+                    className="rounded border border-line-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-muted disabled:opacity-50"
+                  >
+                    {isDetectingOllama ? "Checking..." : "Detect models"}
+                  </button>
+                </div>
+                {ollamaModels.length > 0 && (
+                  <select
+                    id="ollama-model"
+                    name="ollama-model"
+                    value={ollamaModel}
+                    onChange={(e) => onOllamaModelChange(e.target.value)}
+                    disabled={isRunning}
+                    className="w-full rounded border border-line bg-surface px-2.5 py-1.5 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  >
+                    {ollamaModels.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name}
+                        {m.parameterSize ? ` (${m.parameterSize})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {ollamaError && (
+                  <p className="text-[11px] text-bad-ink">
+                    {ollamaError} If calling from Vercel HTTPS, run in PowerShell then restart Ollama:{" "}
+                    <code className="rounded bg-surface px-1 font-mono text-[10px]">
+                      setx OLLAMA_ORIGINS &quot;https://humanizedoc.vercel.app,http://localhost:3000&quot;
+                    </code>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          {engine === "cloud" && (
+          <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Rewrite mode</span>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {MODE_OPTIONS.map((opt) => {
@@ -364,6 +474,7 @@ export function UploadPanel({
               })}
             </div>
           </div>
+          )}
           <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-paper px-3 py-2 text-xs text-ink-muted">
             <input
               id="paragraphs-only"
@@ -399,17 +510,24 @@ export function UploadPanel({
           />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">
-              {mode === "deep_pivot" || mode === "reconstruct"
-                ? crossFamilyProvider && crossFamilyModel
-                  ? `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${crossFamilyProvider}:${crossFamilyModel}`
-                  : `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → gemini-3.1-flash-lite`
-                : `Model: ${geminiModel}`}
-              {!geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
+              {engine === "ollama"
+                ? `Local: ${ollamaModel || "detect Ollama models first"}`
+                : mode === "deep_pivot" || mode === "reconstruct"
+                  ? crossFamilyProvider && crossFamilyModel
+                    ? `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${crossFamilyProvider}:${crossFamilyModel}`
+                    : `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → gemini-3.1-flash-lite`
+                  : `Model: ${geminiModel}`}
+              {engine === "cloud" && !geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
             </span>
             <button
               type="button"
               onClick={onRunHumanize}
-              disabled={!parsedDoc || isRunning || isParsing}
+              disabled={
+                !parsedDoc ||
+                isRunning ||
+                isParsing ||
+                (engine === "ollama" && !ollamaModel)
+              }
               className="rounded-md bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
             >
               {isRunning ? "Rewriting & verifying..." : "Humanize document"}

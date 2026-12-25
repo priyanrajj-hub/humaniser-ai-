@@ -104,6 +104,14 @@ export function SideBySideDiff({
 }: SideBySideDiffProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
+  const [page, setPage] = useState(0);
+
+  // Paginate large documents so 100 MB / multi-million-word files never freeze the DOM.
+  const PAGE_SIZE = 40;
+  const totalPages = Math.max(1, Math.ceil(blocks.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageStart = safePage * PAGE_SIZE;
+  const visibleBlocks = blocks.slice(pageStart, pageStart + PAGE_SIZE);
 
   const startEdit = (block: ProcessedBlock) => {
     setEditingId(block.id);
@@ -126,7 +134,7 @@ export function SideBySideDiff({
       </div>
 
       <div className="divide-y divide-line">
-        {blocks.map((block) => {
+        {visibleBlocks.map((block) => {
           const badge = STATUS_BADGES[block.status];
           const isEditing = editingId === block.id;
           const isRegenerating = regeneratingBlockId === block.id;
@@ -362,6 +370,33 @@ export function SideBySideDiff({
           );
         })}
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted px-4 py-2.5 text-xs text-ink-muted">
+          <span>
+            Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, blocks.length)} of{" "}
+            {blocks.length.toLocaleString()} blocks (page {safePage + 1}/{totalPages})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="rounded border border-line-strong bg-surface px-2.5 py-1 font-medium text-ink disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages - 1}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              className="rounded border border-line-strong bg-surface px-2.5 py-1 font-medium text-ink disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

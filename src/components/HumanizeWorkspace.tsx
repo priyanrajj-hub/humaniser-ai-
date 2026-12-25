@@ -7,6 +7,12 @@ import { tableToText } from "@/lib/parsing/text-parser";
 import { lockUnitsPlaceholders } from "@/lib/placeholders";
 import { computeStyleMetrics, evaluateStyleWarnings } from "@/lib/style/metrics";
 import { exportBlocksToText } from "@/lib/export/text-export";
+import {
+  DEFAULT_OLLAMA_URL,
+  listLocalOllamaModels,
+  rewriteBlockWithOllama,
+  type OllamaModelInfo,
+} from "@/lib/llm/ollama-client";
 import type {
   DetectorStatus,
   MeaningVerification,
@@ -20,7 +26,7 @@ import { ExportBar } from "./ExportBar";
 import { ProgressBar } from "./ProgressBar";
 import { SideBySideDiff } from "./SideBySideDiff";
 import { StatsBar } from "./StatsBar";
-import { UploadPanel } from "./UploadPanel";
+import { type ComputeEngine, UploadPanel } from "./UploadPanel";
 
 function collectProse(blocks: ProcessedBlock[], which: "original" | "rewritten"): string {
   const parts: string[] = [];
@@ -64,10 +70,20 @@ export function HumanizeWorkspace() {
   const [blocks, setBlocks] = useState<ProcessedBlock[]>([]);
   const [tone, setTone] = useState<Tone>("academic");
   const [mode, setMode] = useState<RewriteMode>("standard");
+  const [engine, setEngine] = useState<ComputeEngine>("cloud");
+  const [ollamaUrl, setOllamaUrl] = useState(DEFAULT_OLLAMA_URL);
+  const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([]);
+  const [ollamaModel, setOllamaModel] = useState("");
+  const [ollamaError, setOllamaError] = useState<string | null>(null);
+  const [isDetectingOllama, setIsDetectingOllama] = useState(false);
   const [paragraphsOnly, setParagraphsOnly] = useState(false);
   const [writingSample, setWritingSample] = useState("");
   const [isParsing, setIsParsing] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const pauseRef = useRef(false);
+  const stopRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [hasCompleted, setHasCompleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDiffHighlights, setShowDiffHighlights] = useState(true);
@@ -158,11 +174,68 @@ export function HumanizeWorkspace() {
     });
   };
 
+  const handleDetectOllama = async () => {
+    setOllamaError(null);
+    setIsDetectingOllama(true);
+    try {
+      const models = await listLocalOllamaModels(ollamaUrl);
+      setOllamaModels(models);
+      if (models.length === 0) {
+        setOllamaModel("");
+        setOllamaError("Ollama is running, but no models are installed.");
+      } else {
+        const preferred =
+          models.find((m) => /humanizer/i.test(m.name)) ??
+          models.find((m) => /gemma/i.test(m.name)) ??
+          models[0];
+        setOllamaModel(preferred.name);
+      }
+    } catch (err) {
+      setOllamaModels([]);
+      setOllamaModel("");
+      setOllamaError(
+        err instanceof Error ? err.message : "Could not reach local Ollama.",
+      );
+    } finally {
+      setIsDetectingOllama(false);
+    }
+  };
+
+  const waitWhilePaused = async () => {
+    while (pauseRef.current && !stopRef.current) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+
+  const handleTogglePause = () => {
+    const next = !pauseRef.current;
+    pauseRef.current = next;
+    setIsPaused(next);
+    setProgress((p) => ({
+      ...p,
+      activeMessage: next
+        ? "Paused — resume anytime or export current progress."
+        : "Resuming...",
+    }));
+  };
+
+  const handleStop = () => {
+    stopRef.current = true;
+    pauseRef.current = false;
+    setIsPaused(false);
+    abortRef.current?.abort();
+  };
+
   const handleRunHumanize = async () => {
     if (!parsedDoc) return;
     setError(null);
+    pauseRef.current = false;
+    stopRef.current = false;
+    setIsPaused(false);
     setIsRunning(true);
     setHasCompleted(false);
+    const controller = new AbortController();
+    abortRef.current = controller;
     const effectiveBlocks = paragraphsOnly
       ? parsedDoc.blocks.map((b) =>
           b.type === "paragraph" ? b : { ...b, rewritable: false },
@@ -231,7 +304,8 @@ export function HumanizeWorkspace() {
 
     // Per-chunk HTTP requests eliminate Vercel's 60s monolithic stream timeout;
     // running 2 chunks concurrently cuts total wall-clock time roughly in half.
-    const concurrency = Math.min(2, chunks.length);
+    // Local Ollama runs sequentially so a single laptop GPU never thrashes.
+    const concurrency = engine === "ollama" ? 1 : Math.min(2, chunks.length);
 
     const applyChunkResult = (
       chunkIdx: number,
@@ -289,6 +363,8 @@ export function HumanizeWorkspace() {
 
     const worker = async () => {
       while (true) {
+        await waitWhilePaused();
+        if (stopRef.current) return;
         const idx = nextIdx;
         nextIdx += 1;
         if (idx >= chunks.length) return;
@@ -297,28 +373,82 @@ export function HumanizeWorkspace() {
         let outcome: ChunkApiResponse | null = null;
         let lastErr = "";
 
-        // Retry once at the transport layer if a transient hiccup occurs
-        for (let netTry = 0; netTry < 2; netTry++) {
+        if (engine === "ollama") {
           try {
-            const res = await fetch("/api/humanize-chunk", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                units: chunk.units,
+            const restoredByKey: Record<string, string> = {};
+            const droppedAll: string[] = [];
+            let maxAttempts = 1;
+            for (const u of chunk.units) {
+              await waitWhilePaused();
+              if (stopRef.current) return;
+              const r = await rewriteBlockWithOllama({
+                baseUrl: ollamaUrl,
+                model: ollamaModel,
+                text: u.text,
                 tone,
-                mode,
                 writingSample,
-                previousContext: chunk.previousContext,
-              }),
-            });
-            const data = (await res.json()) as ChunkApiResponse;
-            if (!res.ok) {
-              throw new Error(data.error || `HTTP ${res.status}`);
+                signal: controller.signal,
+              });
+              maxAttempts = Math.max(maxAttempts, r.attempts);
+              if (r.droppedLiterals.length > 0) {
+                restoredByKey[u.key] = u.text;
+                droppedAll.push(...r.droppedLiterals);
+              } else {
+                restoredByKey[u.key] = r.rewrittenText;
+              }
             }
-            outcome = data;
-            break;
+            const keptOriginal = droppedAll.length > 0;
+            outcome = {
+              status: keptOriginal ? "flagged_original" : maxAttempts > 1 ? "retried" : "ok",
+              attempts: maxAttempts,
+              restoredByKey,
+              lockedCount: lockUnitsPlaceholders(
+                chunk.units.map((u) => ({ key: u.key, text: u.text })),
+              ).allEntries.length,
+              verification: {
+                meaningPreserved: !keptOriginal,
+                droppedFacts: [...new Set(droppedAll)].slice(0, 8),
+                addedFacts: [],
+                alteredTerms: [],
+                reason: keptOriginal
+                  ? `Local Ollama dropped protected literal(s): ${[...new Set(droppedAll)].slice(0, 5).join(", ")}.`
+                  : `Local Ollama (${ollamaModel}) preserved all protected literals.`,
+              },
+              styleWarnings: [],
+              flagReason: keptOriginal
+                ? `Kept original — dropped literal(s): ${[...new Set(droppedAll)].slice(0, 5).join(", ")}`
+                : undefined,
+            };
           } catch (err) {
-            lastErr = err instanceof Error ? err.message : "Network error.";
+            if (stopRef.current) return;
+            lastErr = err instanceof Error ? err.message : "Local Ollama error.";
+          }
+        } else {
+          // Retry once at the transport layer if a transient hiccup occurs
+          for (let netTry = 0; netTry < 2; netTry++) {
+            try {
+              const res = await fetch("/api/humanize-chunk", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: controller.signal,
+                body: JSON.stringify({
+                  units: chunk.units,
+                  tone,
+                  mode,
+                  writingSample,
+                  previousContext: chunk.previousContext,
+                }),
+              });
+              const data = (await res.json()) as ChunkApiResponse;
+              if (!res.ok) {
+                throw new Error(data.error || `HTTP ${res.status}`);
+              }
+              outcome = data;
+              break;
+            } catch (err) {
+              if (stopRef.current) return;
+              lastErr = err instanceof Error ? err.message : "Network error.";
+            }
           }
         }
 
@@ -367,11 +497,20 @@ export function HumanizeWorkspace() {
 
     try {
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (stopRef.current) {
+        setProgress((p) => ({
+          ...p,
+          activeMessage: `Stopped after ${completed}/${chunks.length} chunks — completed rewrites are kept for export.`,
+        }));
+      }
       if (errors.length > 0) {
         setError(errors.join(" | "));
       }
       setHasCompleted(true);
     } finally {
+      abortRef.current = null;
+      pauseRef.current = false;
+      setIsPaused(false);
       setIsRunning(false);
     }
   };
@@ -428,6 +567,42 @@ export function HumanizeWorkspace() {
     setError(null);
     setRegeneratingBlockId(blockId);
     try {
+      if (engine === "ollama") {
+        if (!ollamaModel) {
+          throw new Error("Select a local Ollama model first.");
+        }
+        const r = await rewriteBlockWithOllama({
+          baseUrl: ollamaUrl,
+          model: ollamaModel,
+          text: block.originalText,
+          tone,
+          writingSample,
+        });
+        const keptOriginal = r.droppedLiterals.length > 0;
+        const updated: ProcessedBlock = {
+          ...block,
+          rewrittenText: keptOriginal ? block.originalText : r.rewrittenText,
+          status: keptOriginal ? "flagged_original" : r.attempts > 1 ? "retried" : "ok",
+          attempts: r.attempts,
+          flagReason: keptOriginal
+            ? `Kept original — dropped literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}`
+            : undefined,
+          verification: {
+            meaningPreserved: !keptOriginal,
+            droppedFacts: r.droppedLiterals.slice(0, 8),
+            addedFacts: [],
+            alteredTerms: [],
+            reason: keptOriginal
+              ? `Local Ollama dropped protected literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}.`
+              : `Local Ollama (${ollamaModel}) preserved all protected literals.`,
+            styleWarnings: evaluateStyleWarnings(
+              computeStyleMetrics(keptOriginal ? block.originalText : r.rewrittenText),
+            ),
+          },
+        };
+        setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
+        return;
+      }
       const res = await fetch("/api/regenerate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -462,6 +637,16 @@ export function HumanizeWorkspace() {
         onToneChange={setTone}
         mode={mode}
         onModeChange={setMode}
+        engine={engine}
+        onEngineChange={setEngine}
+        ollamaUrl={ollamaUrl}
+        onOllamaUrlChange={setOllamaUrl}
+        ollamaModel={ollamaModel}
+        onOllamaModelChange={setOllamaModel}
+        ollamaModels={ollamaModels}
+        ollamaError={ollamaError}
+        isDetectingOllama={isDetectingOllama}
+        onDetectOllama={handleDetectOllama}
         paragraphsOnly={paragraphsOnly}
         onParagraphsOnlyChange={setParagraphsOnly}
         writingSample={writingSample}
@@ -488,6 +673,9 @@ export function HumanizeWorkspace() {
           retries={progress.retries}
           flagged={progress.flagged}
           isRunning={isRunning}
+          isPaused={isPaused}
+          onTogglePause={handleTogglePause}
+          onStop={handleStop}
         />
       )}
 

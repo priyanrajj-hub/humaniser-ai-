@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildHumanizer12bPrompt,
+  findDroppedProtectedLiterals,
+  HUMANIZER_12B_INSTR,
+  HUMANIZER_12B_SEP,
+  isDedicatedHumanizerModel,
+  normalizeLocalOllamaUrl,
+  rewriteBlockWithOllama,
+  stripThinkingTags,
+} from "@/lib/llm/ollama-client";
+
+describe("local Ollama connector", () => {
+  it("allows loopback URLs only and rejects remote SSRF targets", () => {
+    expect(normalizeLocalOllamaUrl("http://127.0.0.1:11434/")).toBe("http://127.0.0.1:11434");
+    expect(normalizeLocalOllamaUrl("http://localhost:11434")).toBe("http://localhost:11434");
+    expect(() => normalizeLocalOllamaUrl("http://169.254.169.254")).toThrow(/127\.0\.0\.1|localhost/);
+    expect(() => normalizeLocalOllamaUrl("https://evil.example.com")).toThrow(/127\.0\.0\.1|localhost/);
+  });
+
+  it("builds exact byte-for-byte jialinyyzz/humanizer-GGUF raw completion prompts", () => {
+    const prompt = buildHumanizer12bPrompt("  Sample draft here.  ");
+    expect(prompt).toBe(`${HUMANIZER_12B_INSTR}\n\nSample draft here.${HUMANIZER_12B_SEP}`);
+    expect(isDedicatedHumanizerModel("humanizer-12b")).toBe(true);
+    expect(isDedicatedHumanizerModel("qwen3.5:4b")).toBe(false);
+    expect(stripThinkingTags("<think>internal reasoning</think>\nFinal text.")).toBe("Final text.");
+  });
+
+  it("detects dropped numbers and Big-O bounds in raw rewrites", () => {
+    const orig = "Linear takes 10,00,000 checks in O(n); binary takes 20 in O(log n).";
+    expect(findDroppedProtectedLiterals(orig, "Linear needs 10,00,000 in O(n), binary 20 in O(log n).")).toEqual([]);
+    const dropped = findDroppedProtectedLiterals(orig, "Linear takes 1,000,000 checks, binary takes 20.");
+    expect(dropped).toContain("10,00,000");
+    expect(dropped).toContain("O(n)");
+    expect(dropped).toContain("O(log n)");
+  });
+
+  it("calls /api/generate with raw:true and zero stop strings for dedicated humanizer-12b models", async () => {
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe("http://127.0.0.1:11434/api/generate");
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body.raw).toBe(true);
+      expect(body.stream).toBe(false);
+      expect(body.stop).toBeUndefined();
+      return new Response(
+        JSON.stringify({ response: "Checked 1105 across 8 sorted IDs in O(log n)." }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const res = await rewriteBlockWithOllama({
+      baseUrl: "http://127.0.0.1:11434",
+      model: "humanizer-12b",
+      text: "Binary search checked 1105 across 8 sorted IDs in O(log n).",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(res.droppedLiterals).toEqual([]);
+    expect(res.attempts).toBe(1);
+    expect(res.rewrittenText).toContain("1105");
+  });
+});
