@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { runLocalOnnxDetector, type LocalOnnxResult } from "@/lib/detectors/local-onnx";
 import { evaluateMultiDetectorCritic } from "@/lib/detectors/multi-critic";
 import { computeBigramOverlap, computeStyleMetrics } from "@/lib/style/metrics";
@@ -298,6 +299,12 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
                   All major calibrated surface &amp; overlap triggers look clean. Always confirm on a live detector before relying on a score.
                 </p>
               )}
+              <p className="text-[10px] leading-relaxed text-ink-subtle">
+                Solvely.ai is excluded from this critic: in live controls it flagged Lincoln&apos;s 1863 Gettysburg Address as <span className="font-mono">84% AI</span> (claiming ZeroGPT <span className="font-mono">83%</span> vs real <span className="font-mono">0%</span>) and a verified 6/6 winner as <span className="font-mono">76% AI</span>.{" "}
+                <Link href="/benchmarks#solvely" className="text-accent underline underline-offset-2">
+                  See Solvely audit →
+                </Link>
+              </p>
             </div>
           )}
         </div>
