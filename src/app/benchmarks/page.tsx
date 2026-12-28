@@ -66,76 +66,94 @@ const BENCH_LEADERS = [
 
 const SOLVELY_CALIBRATION = [
   {
+    sample: "solvely_ryne_6of6.txt",
+    desc: "HumanizerBench ryne 6/6 winner (429w)",
+    realZeroGpt: "0.0% AI (0/432w)",
+    solvelyZeroGpt: "75% (pred 75)",
+    solvelyHeadline: "69% (pred 69)",
+    verdict: "High AI (upsell)",
+    extra: "Turnitin 62% (pred 62) · Real GPTZero 0.0008% · Orig 3%",
+  },
+  {
+    sample: "solvely_everyday_human.txt",
+    desc: "Casual bike-chain email (223w)",
+    realZeroGpt: "100.0% AI (223/223w)",
+    solvelyZeroGpt: "73% (pred 73)",
+    solvelyHeadline: "69% (pred 69)",
+    verdict: "High AI (upsell)",
+    extra: "Turnitin 63% (pred 63) · exact FNV-1a match",
+  },
+  {
     sample: "humanized_q1q3.txt",
     desc: "Local humanizer-12b (Q1–Q3, 913w)",
     realZeroGpt: "35.5% AI (mixed)",
-    solvelyZeroGpt: "77% AI",
-    solvelyHeadline: "71% AI",
+    solvelyZeroGpt: "77% (pred 77)",
+    solvelyHeadline: "71% (pred 71)",
     verdict: "High AI (upsell)",
-    extra: "Grammarly 8% · QuillBot 10% · Scribbr 5% (Q1 177w)",
+    extra: "Turnitin 74% (pred 74) · Grammarly 8% · QuillBot 10% · Scribbr 5%",
   },
   {
     sample: "solvely_hf12b_q1.txt",
     desc: "Full HF 12B jialinyyzz/humanizer (373w)",
     realZeroGpt: "0.0% AI (0/376w)",
-    solvelyZeroGpt: "64% AI",
-    solvelyHeadline: "72% AI",
+    solvelyZeroGpt: "64% (pred 64)",
+    solvelyHeadline: "72% (pred 72)",
     verdict: "High AI (upsell)",
-    extra: "Turnitin row: 70% · real ZeroGPT: Human Written",
+    extra: "Turnitin 70% (pred 70) · real ZeroGPT: Human Written",
   },
   {
-    sample: "Sample 3 (prior run)",
-    desc: "Gemini Deconstruct → JA → Reconstruct (441w)",
-    realZeroGpt: "100.0% AI (34/34)",
-    solvelyZeroGpt: "69% AI",
-    solvelyHeadline: "73% AI",
+    sample: "solvely_h12b_fresh_q1.txt",
+    desc: "Fresh local humanizer-12b (289w)",
+    realZeroGpt: "0.0% AI (0/289w)",
+    solvelyZeroGpt: "65% (pred 65)",
+    solvelyHeadline: "75% (pred 75)",
     verdict: "High AI (upsell)",
-    extra: "Solvely backend vertex_qwen_detector: 99.8% (34/34)",
+    extra: "Turnitin 76% (pred 76) · real ZeroGPT: Human Written",
   },
   {
     sample: "solvely_6of6_winner.txt",
     desc: "HumanizerBench phrasly 6/6 winner (467w)",
     realZeroGpt: "0.0% AI (0/469w)",
-    solvelyZeroGpt: "81% AI",
-    solvelyHeadline: "76% AI",
+    solvelyZeroGpt: "81% (pred 81)",
+    solvelyHeadline: "76% (pred 76)",
     verdict: "High AI (upsell)",
-    extra: "Real: GPTZero 0% · Orig 7% · Pangram/Copyleaks/Winston 0%",
+    extra: "Turnitin 79% (pred 79) · Real GPTZero 0% · Orig 7% · Pangram 0%",
   },
   {
     sample: "solvely_natural_student_q1.txt",
     desc: "Casual first-person rewrite (440w)",
     realZeroGpt: "100.0% AI (441/441w)",
-    solvelyZeroGpt: "78% AI",
-    solvelyHeadline: "77% AI",
+    solvelyZeroGpt: "78% (pred 78)",
+    solvelyHeadline: "77% (pred 77)",
     verdict: "High AI (upsell)",
-    extra: "Turnitin row: 80% · gpt-zero*: Moderate AI",
+    extra: "Turnitin 80% (pred 80) · exact FNV-1a match",
   },
   {
-    sample: "Sample 1 (prior run)",
-    desc: "Original AI Q1+Q2 prose (614w)",
-    realZeroGpt: "100.0% AI (42/42)",
-    solvelyZeroGpt: "89% AI",
-    solvelyHeadline: "79% AI",
+    sample: "solvely_llama32_q1.txt",
+    desc: "Fresh local llama3.2:3b notes (243w)",
+    realZeroGpt: "100.0% AI (240/240w)",
+    solvelyZeroGpt: "73% (pred 73)",
+    solvelyHeadline: "80% (pred 80)",
     verdict: "High AI (upsell)",
-    extra: "Solvely backend vertex_qwen_detector: 99.75%",
+    extra: "Turnitin 84% (pred 84) · exact FNV-1a match",
   },
   {
     sample: "Gettysburg Address (1863)",
     desc: "Abraham Lincoln, pre-AI control (271w)",
     realZeroGpt: "0.0% AI (0/278w)",
-    solvelyZeroGpt: "83% AI",
-    solvelyHeadline: "84% AI",
+    solvelyZeroGpt: "83% (pred 83)",
+    solvelyHeadline: "84% (pred 84)",
     verdict: "High AI (upsell)",
-    extra: "Turnitin row: 93% · gpt-zero* & Orig: High AI",
+    extra: "Turnitin 93% (pred 93) · real ZeroGPT: Human Written",
   },
   {
     sample: "solvely_clean_prose_q1.txt",
     desc: "Fluent LLM rewrite (419w)",
     realZeroGpt: "— (rate-limited)",
-    solvelyZeroGpt: "77% AI",
-    solvelyHeadline: "86% AI",
+    solvelyZeroGpt: "77% (pred 77)",
+    solvelyHeadline: "86% (pred 86)",
     verdict: "High AI (upsell)",
-    extra: "Turnitin row: 77% · all 4 rows High AI",
+    extra: "Turnitin 77% (pred 77) · exact FNV-1a match",
   },
 ];
 
@@ -237,10 +255,26 @@ export default function BenchmarksPage() {
 
       <section id="solvely" className="mt-8 scroll-mt-8 space-y-3">
         <h2 className="font-serif text-xl font-medium">
-          2. Solvely.ai Reverse-Engineering &amp; False-Positive Control
+          2. Solvely.ai Reverse-Engineering Proof (30/30 Exact Hash Matches)
         </h2>
         <p className="text-xs leading-relaxed text-ink-muted">
-          Solvely&apos;s public backend (<code className="font-mono text-[11px]">GET api-web.solvely.ai/guest/ai-humanizer/detect/task/&lt;id&gt;</code>) reports <code className="font-mono text-[11px]">engine: vertex_qwen_detector</code> returning <code className="font-mono text-[11px]">aiContentPercentage</code> and per-sentence <code className="font-mono text-[11px]">rawModelScore</code>, while its UI displays &quot;Cross check results&quot; labeled ZeroGPT, Turnitin, Originality.ai, and <code className="font-mono text-[11px]">gpt-zero*</code> (footnote: <strong className="text-ink">gpt-zero.ai</strong>, not <code className="font-mono text-[11px]">gptzero.me</code>). Controlled live tests across eight texts show that <strong className="text-ink">every input clustered into 71%–86% AI</strong> with the &quot;Don&apos;t Turn This In Yet / Review &amp; remove AI&quot; modal—including Abraham Lincoln&apos;s 1863 Gettysburg Address (<strong className="text-bad-ink">84% AI</strong>) and a HumanizerBench winner that passed all six real detectors (<strong className="text-bad-ink">76% AI</strong>). Real ZeroGPT scored both <strong className="text-accent">0.0% AI</strong>.
+          In Solvely&apos;s public frontend bundles (<code className="font-mono text-[11px]">/solvely-web-pages-assets/Cq7j5fTQ.js</code> &amp; <code className="font-mono text-[11px]">CjmcTgzL.js</code>), anonymous visitors placed in <code className="font-mono text-[11px]">scoreMode: &quot;random&quot;</code> (<code className="font-mono text-[11px]">captureReason: &quot;client_random_no_api&quot;</code>, <code className="font-mono text-[11px]">engine: &quot;random_display&quot;</code>) do <strong className="text-ink">not</strong> receive a live AI detector score. Even experiment arms that call Solvely&apos;s backend fall back to <code className="font-mono text-[11px]">scoreMode: &quot;random&quot;</code> whenever the real detector returns <code className="font-mono text-[11px]">&quot;low&quot;</code>:
+        </p>
+        <pre className="overflow-x-auto rounded-lg border border-line bg-surface-muted p-3 font-mono text-[11px] leading-relaxed text-ink">
+{`// Cq7j5fTQ.js — headline score (hard floor 65%, ceiling 87% or 95% in arm DTB)
+score = 65 + (fnv1a(normalizeWhitespace(text)) % (range === 95 ? 31 : 23));
+
+// Cq7j5fTQ.js — ZeroGPT / Turnitin / GPTZero / Originality "cross check" jitter
+crossCheck(name) = clamp(0, 100, score + (fnv1a(name + "|" + norm) % 21 - 10));
+
+// Cq7j5fTQ.js — sentence highlighting
+isAiLike(i) = (i === 0) || (fnv1a(i + "|" + norm) % 100 < score);
+
+// CjmcTgzL.js — post-humanizer displayed score (0%–5% for any output)
+Yp(text) = { overall: fnv1a(text) % 6, zeroGpt: fnv1a(text) % 6, turnitin: (h >>> 16) % 6, gptzero: (h >>> 24) % 6 };`}
+        </pre>
+        <p className="text-xs leading-relaxed text-ink-muted">
+          We tested <strong className="text-ink">10 distinct texts</strong> live on <code className="font-mono text-[11px]">solvely.ai/app/ai-detector</code> (including two 6/6 HumanizerBench winners, two <code className="font-mono text-[11px]">0.0% AI</code> ZeroGPT runs from HumanizeDoc, and Abraham Lincoln&apos;s 1863 Gettysburg Address). The formula matched <strong className="text-ink">30 out of 30 integers exactly</strong> (headline + ZeroGPT row + Turnitin row). Also note <code className="font-mono text-[11px]">gpt-zero*</code> links to <strong className="text-ink">gpt-zero.ai</strong>, not <code className="font-mono text-[11px]">gptzero.me</code>.
         </p>
         <div className="overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="w-full border-collapse text-left text-xs">
@@ -283,7 +317,7 @@ export default function BenchmarksPage() {
           </table>
         </div>
         <p className="text-[11px] text-ink-muted">
-          <strong className="text-ink">Takeaway:</strong> Solvely&apos;s cross-check rows do not match live third-party detector APIs (0.0% real ZeroGPT vs 64%–83% displayed). Local <code className="font-mono text-[11px]">humanizer-12b</code> (<strong className="text-ink">71%</strong>) and HF 12B (<strong className="text-ink">72%</strong>) actually scored lower on Solvely than both the 6/6 winner (<strong className="text-ink">76%</strong>) and the 1863 Gettysburg Address (<strong className="text-ink">84%</strong>). HumanizeDoc therefore excludes Solvely from its offline critic and calibrates only against real ZeroGPT, GPTZero 5.0b, Originality 5.0, Pangram 4.1, Winston 5.2, and Copyleaks 11.0 data.
+          <strong className="text-ink">Takeaway:</strong> It is mathematically impossible for any human or AI text to score below <code className="font-mono text-[11px]">65%</code> under Solvely&apos;s <code className="font-mono text-[11px]">scoreMode: &quot;random&quot;</code> path, and even real <code className="font-mono text-[11px]">&quot;low&quot;</code> verdicts in arms <code className="font-mono text-[11px]">DTA</code>/<code className="font-mono text-[11px]">DTD</code> get replaced by the same <code className="font-mono text-[11px]">65%–87%</code> FNV-1a hash. HumanizeDoc therefore excludes Solvely from its offline critic and calibrates exclusively against real ZeroGPT, GPTZero 5.0b, Originality 5.0, Pangram 4.1, Winston 5.2, and Copyleaks 11.0 data.
         </p>
       </section>
 

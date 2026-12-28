@@ -300,9 +300,9 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
                 </p>
               )}
               <p className="text-[10px] leading-relaxed text-ink-subtle">
-                Solvely.ai is excluded from this critic: in live controls it flagged Lincoln&apos;s 1863 Gettysburg Address as <span className="font-mono">84% AI</span> (claiming ZeroGPT <span className="font-mono">83%</span> vs real <span className="font-mono">0%</span>) and a verified 6/6 winner as <span className="font-mono">76% AI</span>.{" "}
+                Solvely.ai is excluded: its public JS (<span className="font-mono">Cq7j5fTQ.js</span>) scores <span className="font-mono">65 + FNV1a(text) % 23</span> (floor <span className="font-mono">65%</span>; 30/30 exact integer match across 10 live texts including Lincoln&apos;s 1863 Gettysburg Address and 6/6 winners) and replaces <span className="font-mono">low</span> scores in arms DTA/DTD with that hash.{" "}
                 <Link href="/benchmarks#solvely" className="text-accent underline underline-offset-2">
-                  See Solvely audit →
+                  See FNV-1a proof →
                 </Link>
               </p>
             </div>

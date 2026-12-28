@@ -96,7 +96,7 @@ export function HumanizeWorkspace() {
   const [ollamaUrl, setOllamaUrl] = useState(DEFAULT_OLLAMA_URL);
   const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([]);
   const [ollamaModel, setOllamaModel] = useState("");
-  const [ollamaCandidates, setOllamaCandidates] = useState(2);
+  const [ollamaCandidates, setOllamaCandidates] = useState(3);
   const [byok, setByok] = useState<ByokConfig>({
     geminiKey: "",
     compatKey: "",

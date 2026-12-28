@@ -109,26 +109,43 @@ export function stripThinkingTags(text: string): string {
 export function scoreLocalCandidate(original: string, candidate: string): {
   score: number;
   overlap: number;
+  avgSentenceLength: number;
+  tinyFragmentPct: number;
 } {
   const overlap = computeBigramOverlap(original, candidate);
   const srcMetrics = computeStyleMetrics(original);
   const candMetrics = computeStyleMetrics(candidate);
   const critic = evaluateMultiDetectorCritic(original, candidate);
+  const sents = candidate
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .filter(Boolean);
+  const tinyCount = sents.filter((s) => (s.match(/[a-zA-Z0-9]+/g) ?? []).length <= 4).length;
+  const tinyFragmentPct = sents.length > 0 ? tinyCount / sents.length : 0;
   // Combine calibrated 6-detector AI risk (0..1, lower is better) with bigram overlap
   let score = 0.55 * (1 - critic.compositePassScore / 100) + 0.45 * overlap;
-  // Penalize overly choppy fragments (e.g. 2-bit quant outputting ~9w avg sentences,
-  // which GPTZero 5.0b flags) when the source itself reads in normal sentences.
+  // Penalize overly choppy fragments (e.g. 2-bit quant outputting ~8w avg sentences or 2-word stubs,
+  // which hurts readability and GPTZero 5.0b) when the source itself reads in normal sentences.
   if (srcMetrics.sentenceCount >= 3 && srcMetrics.avgSentenceLength >= 12 && candMetrics.avgSentenceLength < 11) {
-    score += 0.12;
+    score += 0.18;
   }
   if (candMetrics.sentenceCount >= 4 && candMetrics.shortSentencePct > 40) {
-    score += 0.08;
+    score += 0.12;
+  }
+  if (sents.length >= 5 && tinyFragmentPct > 0.2) {
+    score += 0.14;
   }
   // Penalize excessive colons or remaining AI-cliche transitions (GPTZero 5.0b signals).
   const colonRatio = candMetrics.wordCount > 0 ? ((candidate.match(/:/g) ?? []).length * 100) / candMetrics.wordCount : 0;
   if (colonRatio > 1.2) score += 0.05;
   score += Math.min(0.1, candMetrics.clicheHits.length * 0.025);
-  return { score, overlap };
+  return {
+    score,
+    overlap,
+    avgSentenceLength: candMetrics.avgSentenceLength,
+    tinyFragmentPct,
+  };
 }
 
 export function isDedicatedHumanizerModel(modelName: string): boolean {
@@ -251,7 +268,9 @@ export async function rewriteBlockWithOllama(params: {
             temperature: 1.0,
             top_p: 0.95,
             top_k: 0,
-            min_p: 0,
+            // Empirical ablation on IQ2_XS: min_p=0.03 cuts Cyrillic/broken-tail drift while keeping 0% AI on ZeroGPT;
+            // keep repeat_penalty at 1.0 (1.05 collapsed perplexity shift back to 100% AI).
+            min_p: 0.03,
             repeat_penalty: 1.0,
             num_ctx: 8192,
             num_predict: 2048,
@@ -391,12 +410,13 @@ export async function rewriteBlockWithOllama(params: {
 
     if (dropped.length === 0) {
       faithfulCount += 1;
-      const { score, overlap } = scoreLocalCandidate(params.text, cleaned);
+      const { score, overlap, avgSentenceLength, tinyFragmentPct } = scoreLocalCandidate(params.text, cleaned);
       if (!bestFaithful || score < bestFaithful.score) {
         bestFaithful = { text: cleaned, overlap, score };
       }
+      const cohesive = avgSentenceLength >= 10 && tinyFragmentPct <= 0.2;
       // Return early only once we collected enough faithful samples OR achieved a deep, cohesive rewrite.
-      if (faithfulCount >= desiredCandidates || (overlap <= 0.15 && score <= 0.18)) {
+      if (faithfulCount >= desiredCandidates || (cohesive && overlap <= 0.15 && score <= 0.18)) {
         return {
           rewrittenText: bestFaithful.text,
           droppedLiterals: [],
