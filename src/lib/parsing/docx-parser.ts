@@ -83,9 +83,9 @@ export function parseDocxHtml(
     .map((m) => m.message)
     .slice(0, 10);
 
-  const MAX_EXPANDED_HTML_CHARS = 15 * 1024 * 1024;
+  const MAX_EXPANDED_HTML_CHARS = 40 * 1024 * 1024;
   if (html.length > MAX_EXPANDED_HTML_CHARS) {
-    throw new Error("Expanded .docx content exceeds safe processing limit (15 MB).");
+    throw new Error("Expanded .docx content exceeds safe processing limit (40 MB).");
   }
 
   const root = parseHtml(html, { blockTextElements: { pre: true } });

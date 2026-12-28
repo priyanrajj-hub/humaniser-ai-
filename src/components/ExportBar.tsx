@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import type { ProcessedBlock } from "@/lib/types";
-import { exportBlocksToText } from "@/lib/export/text-export";
+import { exportBlocksToText, exportBlocksToTextBlob } from "@/lib/export/text-export";
 
 interface ExportBarProps {
   blocks: ProcessedBlock[];
@@ -156,8 +156,7 @@ export function ExportBar({ blocks, filename, originalDocxBytes }: ExportBarProp
 
     try {
       if (format === "txt") {
-        const content = exportBlocksToText(blocks);
-        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const blob = exportBlocksToTextBlob(blocks);
         triggerBlobDownload(blob, outName);
         setSavedNotice(`Saved ${outName}`);
       } else if (originalDocxBytes && originalDocxBytes.byteLength > 0) {

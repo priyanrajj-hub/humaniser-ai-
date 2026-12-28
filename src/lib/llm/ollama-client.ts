@@ -1,4 +1,5 @@
 import { lockPlaceholders, normalizeSmartPunctuation, stripInjectedEmDashes } from "@/lib/placeholders";
+import { evaluateMultiDetectorCritic } from "@/lib/detectors/multi-critic";
 import { computeBigramOverlap, computeStyleMetrics } from "@/lib/style/metrics";
 import { checkTextHygiene } from "@/lib/style/hygiene";
 
@@ -112,7 +113,9 @@ export function scoreLocalCandidate(original: string, candidate: string): {
   const overlap = computeBigramOverlap(original, candidate);
   const srcMetrics = computeStyleMetrics(original);
   const candMetrics = computeStyleMetrics(candidate);
-  let score = overlap;
+  const critic = evaluateMultiDetectorCritic(original, candidate);
+  // Combine calibrated 6-detector AI risk (0..1, lower is better) with bigram overlap
+  let score = 0.55 * (1 - critic.compositePassScore / 100) + 0.45 * overlap;
   // Penalize overly choppy fragments (e.g. 2-bit quant outputting ~9w avg sentences,
   // which GPTZero 5.0b flags) when the source itself reads in normal sentences.
   if (srcMetrics.sentenceCount >= 3 && srcMetrics.avgSentenceLength >= 12 && candMetrics.avgSentenceLength < 11) {

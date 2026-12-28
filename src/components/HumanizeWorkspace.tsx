@@ -34,21 +34,35 @@ import { SideBySideDiff } from "./SideBySideDiff";
 import { StatsBar } from "./StatsBar";
 import { type ByokConfig, type ComputeEngine, UploadPanel } from "./UploadPanel";
 
-function collectProse(blocks: ProcessedBlock[], which: "original" | "rewritten"): string {
+const MAX_METRICS_CHARS = 180_000;
+
+function collectProse(
+  blocks: ProcessedBlock[],
+  which: "original" | "rewritten",
+  maxChars = MAX_METRICS_CHARS,
+): string {
   const parts: string[] = [];
+  let total = 0;
   for (const b of blocks) {
     if (!b.rewritable) continue;
     if (b.type === "table") {
       const rows = which === "original" ? b.originalRows : b.rewrittenRows;
       if (rows) {
         for (let r = b.hasHeaderRow ? 1 : 0; r < rows.length; r++) {
-          parts.push(rows[r].join(". "));
+          const line = rows[r].join(". ");
+          parts.push(line);
+          total += line.length + 2;
+          if (total >= maxChars) return parts.join("\n\n").slice(0, maxChars);
         }
       }
       continue;
     }
     const text = which === "original" ? b.originalText : b.rewrittenText;
-    if (text.trim()) parts.push(text);
+    if (text.trim()) {
+      parts.push(text);
+      total += text.length + 2;
+      if (total >= maxChars) return parts.join("\n\n").slice(0, maxChars);
+    }
   }
   return parts.join("\n\n");
 }
@@ -126,12 +140,18 @@ export function HumanizeWorkspace() {
       });
   }, []);
 
+  // Compute beforeMetrics once per uploaded document so 100 MB+ runs stay responsive.
   const beforeMetrics = useMemo(
-    () => computeStyleMetrics(collectProse(blocks, "original")),
-    [blocks],
+    () =>
+      computeStyleMetrics(
+        parsedDoc
+          ? collectProse(toInitialBlocks(parsedDoc), "original", MAX_METRICS_CHARS)
+          : "",
+      ),
+    [parsedDoc],
   );
   const afterMetrics = useMemo(
-    () => computeStyleMetrics(collectProse(blocks, "rewritten")),
+    () => computeStyleMetrics(collectProse(blocks, "rewritten", MAX_METRICS_CHARS)),
     [blocks],
   );
 
@@ -141,8 +161,9 @@ export function HumanizeWorkspace() {
     setHasCompleted(false);
     try {
       const isDocx = file.name.toLowerCase().endsWith(".docx");
+      // Read .docx bytes once and reuse the same ArrayBuffer for both parsing and in-place export.
       const rawBytes = isDocx ? await file.arrayBuffer() : null;
-      const doc = await parseFileInBrowser(file);
+      const doc = await parseFileInBrowser(file, rawBytes);
       originalDocxBytesRef.current = rawBytes;
       setHasOriginalDocx(Boolean(rawBytes));
       setParsedDoc(doc);

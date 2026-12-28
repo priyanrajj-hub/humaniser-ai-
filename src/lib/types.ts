@@ -1,8 +1,10 @@
-export const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB (parsed in browser)
+export const MAX_FILE_BYTES = 500 * 1024 * 1024; // 500 MB (streamed/parsed in browser)
 
 export type Tone = "academic" | "professional" | "casual";
 
 export type RewriteMode = "standard" | "deep_pivot" | "reconstruct";
+
+export type RewriteStrength = "balanced" | "deep" | "maximum";
 
 export type BlockType = "heading" | "paragraph" | "list_item" | "table" | "code";
 

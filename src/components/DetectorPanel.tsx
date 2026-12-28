@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { runLocalOnnxDetector, type LocalOnnxResult } from "@/lib/detectors/local-onnx";
+import { evaluateMultiDetectorCritic } from "@/lib/detectors/multi-critic";
 import { computeBigramOverlap, computeStyleMetrics } from "@/lib/style/metrics";
 import { runLocalStyleAudit } from "@/lib/style/sentence-audit";
 import type { DetectorProvider, DetectorResult, DetectorStatus } from "@/lib/types";
@@ -12,16 +13,23 @@ interface DetectorPanelProps {
   getOriginalText?: () => string;
 }
 
-type TabId = "style" | "onnx" | "api";
+type TabId = "critic" | "style" | "onnx" | "api";
 
 export function DetectorPanel({ status, getText, getOriginalText }: DetectorPanelProps) {
-  const [tab, setTab] = useState<TabId>("style");
+  const [tab, setTab] = useState<TabId>("critic");
 
-  // Local free style audit
+  // Local free style audit & 6-detector critic
   const [styleRan, setStyleRan] = useState(false);
   const [styleSnapshot, setStyleSnapshot] = useState("");
   const [origSnapshot, setOrigSnapshot] = useState("");
   const [copiedProse, setCopiedProse] = useState(false);
+  const criticReport = useMemo(
+    () =>
+      styleRan && styleSnapshot
+        ? evaluateMultiDetectorCritic(origSnapshot || styleSnapshot, styleSnapshot)
+        : null,
+    [styleRan, styleSnapshot, origSnapshot],
+  );
   const styleAudit = useMemo(
     () => (styleRan ? runLocalStyleAudit(styleSnapshot) : null),
     [styleRan, styleSnapshot],
@@ -141,7 +149,18 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
           </p>
         </div>
 
-        <div className="flex rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
+        <div className="flex flex-wrap rounded-md border border-line bg-surface-muted p-0.5 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => setTab("critic")}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              tab === "critic"
+                ? "bg-surface text-ink shadow-xs"
+                : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            6-Detector critic
+          </button>
           <button
             type="button"
             onClick={() => setTab("style")}
@@ -177,6 +196,112 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
           </button>
         </div>
       </div>
+
+      {/* TAB 0: Calibrated offline 6-detector critic */}
+      {tab === "critic" && (
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Offline model calibrated on HumanizerBench Dec 2026 (3,000 real verdicts across ZeroGPT, GPTZero 5.0b, Originality 5.0, Pangram 4.1, Winston 5.2, and Copyleaks 11.0; CV AUC 0.74–0.92). Ranks rewrite depth &amp; flags exact triggers — not a live API score.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyProseForCheck}
+                className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+              >
+                {copiedProse ? "Copied prose" : "Copy prose"}
+              </button>
+              <a
+                href="https://www.zerogpt.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+              >
+                Check on ZeroGPT ↗
+              </a>
+              <button
+                type="button"
+                onClick={handleRunStyleAudit}
+                className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              >
+                {styleRan ? "Refresh 6-detector score" : "Run 6-detector critic"}
+              </button>
+            </div>
+          </div>
+
+          {criticReport && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-paper px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-ink">
+                      Weighted Human-Pass Estimate
+                    </span>
+                    <span className="rounded border border-warn-border bg-warn-bg px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warn-ink">
+                      offline estimate
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                    Bigram overlap {criticReport.features.bigramOverlapPct}% · Trigram {criticReport.features.trigramOverlapPct}% · Avg word {criticReport.features.avgWordLen} chars · Avg sent {criticReport.features.avgSentenceWords}w
+                    {criticReport.sampled ? " · sampled first 180k chars" : ""}
+                  </p>
+                </div>
+                <span
+                  className={`font-mono text-2xl font-semibold ${
+                    criticReport.compositePassScore >= 65
+                      ? "text-accent"
+                      : criticReport.compositePassScore >= 35
+                        ? "text-warn-ink"
+                        : "text-bad-ink"
+                  }`}
+                >
+                  {criticReport.compositePassScore.toFixed(1)}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                {criticReport.detectors.map((d) => (
+                  <div key={d.id} className="rounded-md border border-line bg-paper px-3 py-2">
+                    <span className="block truncate text-[11px] font-medium text-ink">
+                      {d.label}
+                    </span>
+                    <span
+                      className={`mt-0.5 block font-mono text-base font-semibold ${
+                        d.passProbability >= 60
+                          ? "text-accent"
+                          : d.passProbability >= 30
+                            ? "text-warn-ink"
+                            : "text-bad-ink"
+                      }`}
+                    >
+                      {d.passProbability.toFixed(0)}%
+                    </span>
+                    <span className="block text-[9px] text-ink-subtle">
+                      pass est · AUC {d.cvAuc.toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {criticReport.fixes.length > 0 ? (
+                <div className="space-y-1 rounded-md border border-warn-border bg-warn-bg/60 px-3.5 py-2.5 text-xs text-ink">
+                  <p className="font-medium text-warn-ink">Top triggers to fix:</p>
+                  <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-ink-muted">
+                    {criticReport.fixes.map((fix, idx) => (
+                      <li key={idx}>{fix}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="rounded-md border border-[#b8d8cb] bg-[#eaf5f0] px-3 py-2 text-xs text-[#174e3b]">
+                  All major calibrated surface &amp; overlap triggers look clean. Always confirm on a live detector before relying on a score.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: Free deterministic local style audit */}
       {tab === "style" && (

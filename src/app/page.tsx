@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { HumanizeWorkspace } from "@/components/HumanizeWorkspace";
+import { SiteNav } from "@/components/SiteNav";
 
 export default function HomePage() {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <SiteNav active="workspace" />
       <header className="mb-8 border-b border-line pb-6">
         <div className="flex flex-wrap items-baseline justify-between gap-4">
           <div>
@@ -15,7 +17,7 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-col items-end gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-subtle">
-            <span>Max 100 MB · Zero storage · Verified diffs</span>
+            <span>Up to 500 MB · Zero storage · 6-Detector Critic</span>
             <span className="text-[10px] normal-case tracking-normal text-ink-muted">
               Free HF 12B (0% ZeroGPT), Local Ollama, or Cloud BYOK
             </span>
@@ -26,7 +28,7 @@ export default function HomePage() {
             How to get the best result on any document
           </summary>
           <ol className="mt-2 list-decimal space-y-1 pl-5 leading-relaxed">
-            <li>Upload a <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, or <code>.md</code> (up to 100 MB) — images, tables, signatures, numbers, and code stay locked and intact.</li>
+            <li>Upload a <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, or <code>.md</code> (up to 500 MB; 100 MB+ text streamed in 4 MB slices) — images, tables, signatures, numbers, and code stay locked and intact.</li>
             <li>For near-0% AI scores with zero setup on short drafts, use <strong>Free HF 12B</strong> (public <code>jialinyyzz/humanizer</code> Space; add a free <code>hf_...</code> token for more ZeroGPU runs). For unlimited private 10–100+ page PDFs/DOCX, use <strong>Local Ollama</strong> (<code>humanizer-12b</code>, <code>Smaug-Humanizer</code>, or <code>ai-text-humanizer:4b</code>) with <strong>Best-of-K = 3</strong>. For fast cloud fallback, use <strong>Cloud API</strong> (free Groq/OpenRouter/Cerebras keys run first across all modes).</li>
             <li>Check the <strong>Free style audit</strong> rewrite-depth bands (target bigram overlap ≤ 25%, avg 16–22w, 0 em-dashes/curly quotes), edit inline if needed, copy to ZeroGPT directly, and export as <code>.docx</code>, <code>.txt</code>, or <strong>Save as PDF</strong>.</li>
           </ol>

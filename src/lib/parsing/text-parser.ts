@@ -89,8 +89,18 @@ export function parsePlainText(input: string, isMarkdown = false): DocBlock[] {
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .replace(/^\uFEFF/, "");
+  return parsePlainTextFromLines(normalized.split("\n"), isMarkdown);
+}
 
-  const lines = normalized.split("\n");
+/**
+ * Parses an already-split line array without joining it back into a single string
+ * so 100 MB–500 MB streamed .txt/.md files stay within browser string-length limits.
+ */
+export function parsePlainTextFromLines(rawLines: string[], isMarkdown = false): DocBlock[] {
+  const lines = rawLines;
+  if (lines.length > 0 && lines[0].startsWith("\uFEFF")) {
+    lines[0] = lines[0].slice(1);
+  }
   const blocks: DocBlock[] = [];
   let sectionIndex = 0;
   let paragraphBuf: string[] = [];

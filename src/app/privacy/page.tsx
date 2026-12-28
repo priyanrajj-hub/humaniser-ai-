@@ -1,15 +1,10 @@
-import Link from "next/link";
+import { SiteNav } from "@/components/SiteNav";
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-5 py-12 text-ink">
-      <Link
-        href="/"
-        className="text-xs font-medium text-accent underline underline-offset-2"
-      >
-        ← Back to HumanizeDoc
-      </Link>
-      <h1 className="mt-4 font-serif text-3xl font-medium tracking-tight">
+    <main className="mx-auto max-w-3xl px-5 py-10 text-ink">
+      <SiteNav active="privacy" />
+      <h1 className="mt-2 font-serif text-3xl font-medium tracking-tight">
         Privacy Policy
       </h1>
       <p className="mt-3 text-sm leading-relaxed text-ink-muted">
