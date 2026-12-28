@@ -79,7 +79,7 @@ function TableGrid({
                 {row.map((cell, cIdx) => (
                   <td
                     key={cIdx}
-                    className="border border-line px-2.5 py-1.5 align-top text-ink"
+                    className="border border-line px-2.5 py-1.5 align-top text-ink [overflow-wrap:anywhere]"
                   >
                     {cell}
                   </td>
@@ -214,7 +214,7 @@ export function SideBySideDiff({
               {/* Content Columns */}
               <div className="grid grid-cols-1 md:grid-cols-2">
                 {/* Original */}
-                <div className="border-b border-line px-4 py-3 text-sm leading-relaxed text-ink-muted md:border-b-0 md:border-r">
+                <div className="min-w-0 border-b border-line px-4 py-3 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] md:border-b-0 md:border-r">
                   {block.type === "table" && block.originalRows ? (
                     <TableGrid
                       rows={block.originalRows}
@@ -269,7 +269,7 @@ export function SideBySideDiff({
                 </div>
 
                 {/* Rewrite */}
-                <div className="px-4 py-3 text-sm leading-relaxed text-ink">
+                <div className="min-w-0 px-4 py-3 text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">
                   {isEditing ? (
                     <div className="space-y-2">
                       <textarea
