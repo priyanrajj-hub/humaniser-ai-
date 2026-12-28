@@ -24,6 +24,17 @@ export default function PrivacyPage() {
           your device.
         </li>
         <li>
+          <strong className="text-ink">Free HF 12B Space mode:</strong> When
+          selected, extracted prose chunks are sent directly from your browser
+          to the public{" "}
+          <code>jialinyyzz/humanizer</code> Hugging Face Space (zero server
+          proxy). Per that Space&apos;s published notice, it stores anonymized
+          drafts and rewrites (with emails, phone numbers, and links stripped)
+          to improve the model. Optional <code>hf_...</code> tokens stay in tab
+          memory only and go straight to Hugging Face. Use Local Ollama for
+          confidential documents.
+        </li>
+        <li>
           <strong className="text-ink">Local Ollama mode:</strong> When
           connected to your own loopback Ollama server (
           <code>http://127.0.0.1:11434</code>), text stays strictly on your

@@ -1,6 +1,11 @@
 import { extractTextItems } from "unpdf";
 import type { DocBlock } from "@/lib/types";
-import { makeBlockId, shouldRewriteTableCell, tableToText } from "./text-parser";
+import {
+  isMetadataOrLabelParagraph,
+  makeBlockId,
+  shouldRewriteTableCell,
+  tableToText,
+} from "./text-parser";
 
 interface TextLine {
   page: number;
@@ -13,9 +18,49 @@ interface TextLine {
 const ORDERED_LIST_RE = /^(\d+)[.)]\s+(.+)$/;
 const UNORDERED_LIST_RE = /^[-*•◦▪]\s+(.+)$/;
 const NUMBERED_HEADING_RE = /^(?:\d+(?:\.\d+)*\.)\s+[A-Z]/;
+const PAGE_NUMBER_RE = /^(?:page\s+\d+(?:\s*(?:of|\/)\s*\d+)?|\d+\s*\/\s*\d+|\d{1,4})$/i;
+const CODE_LINE_RE =
+  /^\s*(?:#include\b|import\s+[\w.{}\s,*]+\s+from\b|def\s+\w+\(|(?:public|private|static|void|int|float|double|char|return)\s+\w+\s*[=(;]|console\.log\(|printf\(|scanf\(|for\s*\([^)]*;[^)]*\)|while\s*\([^)]*\)\s*\{|\}\s*else\b|[{};]\s*$)/;
 
 function cleanStr(s: string): string {
-  return s.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").trim();
+  return s
+    .replace(/\u00a0/g, " ")
+    .replace(/\u00ad/g, "")
+    .replace(/\uFB00/g, "ff")
+    .replace(/\uFB01/g, "fi")
+    .replace(/\uFB02/g, "fl")
+    .replace(/\uFB03/g, "ffi")
+    .replace(/\uFB04/g, "ffl")
+    .replace(/\uFB05/g, "st")
+    .replace(/\uFB06/g, "st")
+    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+function splitLongPdfParagraph(text: string, maxChars = 1800): string[] {
+  if (text.length <= maxChars) return [text];
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest.length > maxChars) {
+    const window = rest.slice(0, maxChars);
+    // Prefer sentence boundary, then space boundary, else hard cut
+    const sentMatch = Math.max(
+      window.lastIndexOf(". "),
+      window.lastIndexOf("! "),
+      window.lastIndexOf("? "),
+    );
+    let cut = sentMatch >= Math.floor(maxChars * 0.45) ? sentMatch + 1 : -1;
+    if (cut === -1) {
+      const sp = window.lastIndexOf(" ");
+      cut = sp >= Math.floor(maxChars * 0.45) ? sp : maxChars;
+    }
+    const piece = rest.slice(0, cut).trim();
+    if (piece) out.push(piece);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
 }
 
 export async function parsePdfBuffer(buffer: Uint8Array): Promise<{
@@ -106,6 +151,26 @@ export async function parsePdfBuffer(buffer: Uint8Array): Promise<{
     return { blocks: [], pageCount: totalPages, warnings };
   }
 
+  // Count line frequency across distinct pages to detect repeated running headers/footers.
+  const linePageSets = new Map<string, Set<number>>();
+  for (const ln of lines) {
+    const key = ln.text.toLowerCase();
+    if (key.length >= 3 && key.length <= 120) {
+      let set = linePageSets.get(key);
+      if (!set) {
+        set = new Set<number>();
+        linePageSets.set(key, set);
+      }
+      set.add(ln.page);
+    }
+  }
+  const repeatedRunningLines = new Set<string>();
+  if (totalPages >= 4) {
+    for (const [key, pageSet] of linePageSets.entries()) {
+      if (pageSet.size >= 3) repeatedRunningLines.add(key);
+    }
+  }
+
   // Body font size = size carrying the most text characters
   let bodyFontSize = 11;
   let maxChars = -1;
@@ -136,19 +201,62 @@ export async function parsePdfBuffer(buffer: Uint8Array): Promise<{
     const text = cleanStr(paragraphLines.join(" "));
     paragraphLines = [];
     if (!text) return;
-    pushBlock({
-      type: "paragraph",
-      text,
-      rewritable: true,
-    });
+    for (const piece of splitLongPdfParagraph(text, 1800)) {
+      const locked =
+        PAGE_NUMBER_RE.test(piece) ||
+        repeatedRunningLines.has(piece.toLowerCase()) ||
+        isMetadataOrLabelParagraph(piece);
+      pushBlock({
+        type: "paragraph",
+        text: piece,
+        rewritable: !locked,
+      });
+    }
   };
 
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
 
-    // Table detection: 2+ consecutive lines with same column count >= 2 split by horizontal gaps
-    if (line.cells.length >= 2) {
+    // Lock standalone page numbers & repeated running headers/footers before paragraph merging
+    if (
+      PAGE_NUMBER_RE.test(line.text) ||
+      repeatedRunningLines.has(line.text.toLowerCase())
+    ) {
+      flushParagraph();
+      pushBlock({
+        type: "paragraph",
+        text: line.text,
+        rewritable: false,
+      });
+      i += 1;
+      continue;
+    }
+
+    // Keep obvious code lines locked instead of merging into prose paragraphs
+    if (CODE_LINE_RE.test(line.text) && line.text.length <= 160) {
+      flushParagraph();
+      const codeBuf = [line.text];
+      let k = i + 1;
+      while (
+        k < lines.length &&
+        lines[k].page === line.page &&
+        CODE_LINE_RE.test(lines[k].text)
+      ) {
+        codeBuf.push(lines[k].text);
+        k += 1;
+      }
+      pushBlock({
+        type: "code",
+        text: codeBuf.join("\n"),
+        rewritable: false,
+      });
+      i = k;
+      continue;
+    }
+
+    // Table detection: 2+ consecutive lines with same column count in 2..12 split by horizontal gaps
+    if (line.cells.length >= 2 && line.cells.length <= 12) {
       const colCount = line.cells.length;
       const rows: string[][] = [line.cells];
       let j = i + 1;

@@ -21,6 +21,7 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
   const [styleRan, setStyleRan] = useState(false);
   const [styleSnapshot, setStyleSnapshot] = useState("");
   const [origSnapshot, setOrigSnapshot] = useState("");
+  const [copiedProse, setCopiedProse] = useState(false);
   const styleAudit = useMemo(
     () => (styleRan ? runLocalStyleAudit(styleSnapshot) : null),
     [styleRan, styleSnapshot],
@@ -70,6 +71,16 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
     setStyleSnapshot(getText());
     setOrigSnapshot(getOriginalText ? getOriginalText() : "");
     setStyleRan(true);
+  };
+
+  const handleCopyProseForCheck = async () => {
+    try {
+      await navigator.clipboard.writeText(getText());
+      setCopiedProse(true);
+      setTimeout(() => setCopiedProse(false), 1800);
+    } catch {
+      // Ignore blocked clipboard silently
+    }
   };
 
   const handleRunOnnx = async () => {
@@ -174,13 +185,30 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
             <p className="text-xs text-ink-muted">
               Flags all 10 documented AI writing patterns (GPTZero/Wikipedia taxonomy), top AI vocabulary phrases, em-dashes, trailing participle tails, repeated openings, passive chains, uniform cadence runs, and neighbor-flagged context. Instant, offline, never shows a fake percentage.
             </p>
-            <button
-              type="button"
-              onClick={handleRunStyleAudit}
-              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
-            >
-              {styleRan ? "Refresh heatmap" : "Run free style heatmap"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyProseForCheck}
+                className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+              >
+                {copiedProse ? "Copied prose" : "Copy prose"}
+              </button>
+              <a
+                href="https://www.zerogpt.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+              >
+                Check on ZeroGPT ↗
+              </a>
+              <button
+                type="button"
+                onClick={handleRunStyleAudit}
+                className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              >
+                {styleRan ? "Refresh heatmap" : "Run free style heatmap"}
+              </button>
+            </div>
           </div>
 
           {styleAudit && (
@@ -206,7 +234,13 @@ export function DetectorPanel({ status, getText, getOriginalText }: DetectorPane
                         {depthStats.overlapPct !== null ? `${depthStats.overlapPct}%` : "—"}
                       </span>
                       <span className="block text-[10px] text-ink-subtle">
-                        Target ≤ 25% (pass avg ~11%)
+                        {depthStats.overlapPct === null
+                          ? "Target ≤ 25% (pass avg ~11%)"
+                          : depthStats.overlapPct <= 25
+                            ? "Deep rewrite (target ≤ 25%)"
+                            : depthStats.overlapPct <= 45
+                              ? "Moderate (re-run or use HF/Ollama)"
+                              : "Light — likely flagged as AI"}
                       </span>
                     </div>
                     <div className="rounded-md border border-line bg-paper px-3 py-2">

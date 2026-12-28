@@ -14,6 +14,11 @@ import {
   rewriteChunkWithOllama,
   type OllamaModelInfo,
 } from "@/lib/llm/ollama-client";
+import {
+  HfSpaceQuotaError,
+  rewriteBlockWithHfSpace,
+  rewriteChunkWithHfSpace,
+} from "@/lib/llm/hf-space-client";
 import type {
   DetectorStatus,
   MeaningVerification,
@@ -71,7 +76,9 @@ export function HumanizeWorkspace() {
   const [blocks, setBlocks] = useState<ProcessedBlock[]>([]);
   const [tone, setTone] = useState<Tone>("academic");
   const [mode, setMode] = useState<RewriteMode>("standard");
-  const [engine, setEngine] = useState<ComputeEngine>("cloud");
+  const [engine, setEngine] = useState<ComputeEngine>("hf_space");
+  const [hfToken, setHfToken] = useState("");
+  const [hfQuotaPaused, setHfQuotaPaused] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState(DEFAULT_OLLAMA_URL);
   const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([]);
   const [ollamaModel, setOllamaModel] = useState("");
@@ -171,6 +178,7 @@ export function HumanizeWorkspace() {
     setParsedDoc(null);
     setBlocks([]);
     setHasCompleted(false);
+    setHfQuotaPaused(false);
     setError(null);
     setProgress({
       completed: 0,
@@ -234,9 +242,15 @@ export function HumanizeWorkspace() {
     abortRef.current?.abort();
   };
 
-  const handleRunHumanize = async () => {
+  const runPipeline = async (opts?: { resume?: boolean; overrideEngine?: ComputeEngine }) => {
     if (!parsedDoc) return;
+    const activeEngine = opts?.overrideEngine ?? engine;
+    if (opts?.overrideEngine && opts.overrideEngine !== engine) {
+      setEngine(opts.overrideEngine);
+    }
+    const isResume = Boolean(opts?.resume && blocks.length > 0);
     setError(null);
+    setHfQuotaPaused(false);
     pauseRef.current = false;
     stopRef.current = false;
     setIsPaused(false);
@@ -244,23 +258,45 @@ export function HumanizeWorkspace() {
     setHasCompleted(false);
     const controller = new AbortController();
     abortRef.current = controller;
-    const effectiveBlocks = paragraphsOnly
-      ? parsedDoc.blocks.map((b) =>
-          b.type === "paragraph" ? b : { ...b, rewritable: false },
-        )
-      : parsedDoc.blocks;
-    const initialBlocks = effectiveBlocks.map((b) => ({
-      ...b,
-      originalText: b.text,
-      originalRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
-      rewrittenText: b.text,
-      rewrittenRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
-      status: b.rewritable ? ("pending" as const) : ("locked" as const),
-      attempts: 0,
-    }));
-    setBlocks(initialBlocks);
 
-    const chunks = buildChunks(effectiveBlocks);
+    const doneBlockIds = new Set(
+      isResume
+        ? blocks
+            .filter((b) => b.status === "ok" || b.status === "retried" || b.status === "edited")
+            .map((b) => b.id)
+        : [],
+    );
+
+    const effectiveBlocks = parsedDoc.blocks.map((b) => {
+      const allowType = !paragraphsOnly || b.type === "paragraph";
+      return {
+        ...b,
+        rewritable: b.rewritable && allowType && !doneBlockIds.has(b.id),
+      };
+    });
+
+    if (!isResume) {
+      const initialBlocks = parsedDoc.blocks.map((b) => {
+        const allowType = !paragraphsOnly || b.type === "paragraph";
+        const rew = b.rewritable && allowType;
+        return {
+          ...b,
+          originalText: b.text,
+          originalRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+          rewrittenText: b.text,
+          rewrittenRows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+          status: rew ? ("pending" as const) : ("locked" as const),
+          attempts: 0,
+        };
+      });
+      setBlocks(initialBlocks);
+    }
+
+    const chunkOpts =
+      activeEngine === "hf_space"
+        ? { minWords: 220, maxWords: 500, maxUnits: 32, contextWords: 55 }
+        : undefined;
+    const chunks = buildChunks(effectiveBlocks, chunkOpts);
     if (chunks.length === 0) {
       setIsRunning(false);
       setHasCompleted(true);
@@ -270,7 +306,9 @@ export function HumanizeWorkspace() {
         lockedPlaceholders: 0,
         retries: 0,
         flagged: 0,
-        activeMessage: "No rewritable prose blocks found.",
+        activeMessage: isResume
+          ? "No remaining blocks left to rewrite."
+          : "No rewritable prose blocks found.",
       });
       return;
     }
@@ -288,9 +326,13 @@ export function HumanizeWorkspace() {
       retries: 0,
       flagged: 0,
       activeMessage:
-        mode === "deep_pivot" || mode === "reconstruct"
-          ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in ${mode === "deep_pivot" ? "Deep Pivot" : "Reconstruct"} mode (${status.geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${status.crossFamilyProvider && status.crossFamilyModel ? `${status.crossFamilyProvider}:${status.crossFamilyModel}` : "gemini-3.1-flash-lite"})...`
-          : `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
+        activeEngine === "hf_space"
+          ? `Running ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} on public jialinyyzz/humanizer 12B Space...`
+          : activeEngine === "ollama"
+            ? `Running ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} locally via Ollama (${ollamaModel})...`
+            : mode === "deep_pivot" || mode === "reconstruct"
+              ? `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in ${mode === "deep_pivot" ? "Deep Pivot" : "Reconstruct"} mode...`
+              : `Starting ${chunks.length} chunk${chunks.length === 1 ? "" : "s"} in parallel with ${status.geminiModel}...`,
     });
 
     type ChunkApiResponse = {
@@ -308,12 +350,11 @@ export function HumanizeWorkspace() {
     let retried = 0;
     let flagged = 0;
     let nextIdx = 0;
+    let hitQuota = false;
     const errors: string[] = [];
 
-    // Per-chunk HTTP requests eliminate Vercel's 60s monolithic stream timeout;
-    // running 2 chunks concurrently cuts total wall-clock time roughly in half.
-    // Local Ollama runs sequentially so a single laptop GPU never thrashes.
-    const concurrency = engine === "ollama" ? 1 : Math.min(2, chunks.length);
+    // Sequential for HF Space & local Ollama; 2 concurrent for Cloud API.
+    const concurrency = activeEngine === "cloud" ? Math.min(2, chunks.length) : 1;
 
     const applyChunkResult = (
       chunkIdx: number,
@@ -369,10 +410,164 @@ export function HumanizeWorkspace() {
       );
     };
 
+    const callCloudWithSplit = async (
+      units: (typeof chunks)[number]["units"],
+      previousContext: string,
+      reqHeaders: Record<string, string>,
+      depth = 0,
+    ): Promise<ChunkApiResponse> => {
+      const safeCtx = previousContext.slice(-900);
+      let lastErr = "Network error.";
+      for (let netTry = 0; netTry < 2; netTry++) {
+        try {
+          const res = await fetch("/api/humanize-chunk", {
+            method: "POST",
+            headers: reqHeaders,
+            signal: controller.signal,
+            body: JSON.stringify({
+              units,
+              tone,
+              mode,
+              writingSample,
+              previousContext: safeCtx,
+            }),
+          });
+          const data = (await res.json()) as ChunkApiResponse;
+          if (!res.ok) {
+            const msg = data.error || `HTTP ${res.status}`;
+            if (
+              units.length > 1 &&
+              depth < 3 &&
+              (res.status === 400 || res.status === 413 || res.status === 504 || /timed out|too big/i.test(msg))
+            ) {
+              const mid = Math.ceil(units.length / 2);
+              const left = await callCloudWithSplit(units.slice(0, mid), safeCtx, reqHeaders, depth + 1);
+              const rightCtx = units.slice(0, mid).map((u) => left.restoredByKey[u.key] ?? u.text).join(" ").slice(-700);
+              const right = await callCloudWithSplit(units.slice(mid), rightCtx, reqHeaders, depth + 1);
+              return {
+                status:
+                  left.status === "flagged_original" || right.status === "flagged_original"
+                    ? "flagged_original"
+                    : left.status === "retried" || right.status === "retried"
+                      ? "retried"
+                      : "ok",
+                attempts: Math.max(left.attempts, right.attempts),
+                restoredByKey: { ...left.restoredByKey, ...right.restoredByKey },
+                lockedCount: left.lockedCount + right.lockedCount,
+                verification: {
+                  meaningPreserved: left.verification.meaningPreserved && right.verification.meaningPreserved,
+                  droppedFacts: [...left.verification.droppedFacts, ...right.verification.droppedFacts].slice(0, 8),
+                  addedFacts: [...left.verification.addedFacts, ...right.verification.addedFacts].slice(0, 8),
+                  alteredTerms: [...left.verification.alteredTerms, ...right.verification.alteredTerms].slice(0, 8),
+                  reason: "Sub-split automatically after request limit/timeout.",
+                },
+                styleWarnings: [...new Set([...left.styleWarnings, ...right.styleWarnings])].slice(0, 8),
+                flagReason: left.flagReason || right.flagReason,
+              };
+            }
+            throw new Error(msg);
+          }
+          return data;
+        } catch (err) {
+          if (stopRef.current) throw err;
+          lastErr = err instanceof Error ? err.message : "Network error.";
+          if (units.length > 1 && depth < 3 && /timed out|timeout|504|413|too big/i.test(lastErr)) {
+            const mid = Math.ceil(units.length / 2);
+            const left = await callCloudWithSplit(units.slice(0, mid), safeCtx, reqHeaders, depth + 1);
+            const rightCtx = units.slice(0, mid).map((u) => left.restoredByKey[u.key] ?? u.text).join(" ").slice(-700);
+            const right = await callCloudWithSplit(units.slice(mid), rightCtx, reqHeaders, depth + 1);
+            return {
+              status:
+                left.status === "flagged_original" || right.status === "flagged_original"
+                  ? "flagged_original"
+                  : left.status === "retried" || right.status === "retried"
+                    ? "retried"
+                    : "ok",
+              attempts: Math.max(left.attempts, right.attempts),
+              restoredByKey: { ...left.restoredByKey, ...right.restoredByKey },
+              lockedCount: left.lockedCount + right.lockedCount,
+              verification: {
+                meaningPreserved: left.verification.meaningPreserved && right.verification.meaningPreserved,
+                droppedFacts: [...left.verification.droppedFacts, ...right.verification.droppedFacts].slice(0, 8),
+                addedFacts: [...left.verification.addedFacts, ...right.verification.addedFacts].slice(0, 8),
+                alteredTerms: [...left.verification.alteredTerms, ...right.verification.alteredTerms].slice(0, 8),
+                reason: "Sub-split automatically after timeout.",
+              },
+              styleWarnings: [...new Set([...left.styleWarnings, ...right.styleWarnings])].slice(0, 8),
+              flagReason: left.flagReason || right.flagReason,
+            };
+          }
+        }
+      }
+      throw new Error(lastErr);
+    };
+
+    const callHfWithSplit = async (
+      units: (typeof chunks)[number]["units"],
+      depth = 0,
+    ): Promise<ChunkApiResponse> => {
+      const r = await rewriteChunkWithHfSpace({
+        units: units.map((u) => ({ key: u.key, text: u.text })),
+        hfToken,
+        signal: controller.signal,
+      });
+      if (r.truncated && units.length > 1 && depth < 3) {
+        const mid = Math.ceil(units.length / 2);
+        const left = await callHfWithSplit(units.slice(0, mid), depth + 1);
+        const right = await callHfWithSplit(units.slice(mid), depth + 1);
+        return {
+          status:
+            left.status === "flagged_original" || right.status === "flagged_original"
+              ? "flagged_original"
+              : left.status === "retried" || right.status === "retried"
+                ? "retried"
+                : "ok",
+          attempts: Math.max(left.attempts, right.attempts),
+          restoredByKey: { ...left.restoredByKey, ...right.restoredByKey },
+          lockedCount: left.lockedCount + right.lockedCount,
+          verification: {
+            meaningPreserved: left.verification.meaningPreserved && right.verification.meaningPreserved,
+            droppedFacts: [...left.verification.droppedFacts, ...right.verification.droppedFacts].slice(0, 8),
+            addedFacts: [],
+            alteredTerms: [],
+            reason: "Split automatically after HF Space output truncation.",
+          },
+          styleWarnings: [],
+          flagReason: left.flagReason || right.flagReason,
+        };
+      }
+      const keptOriginal = r.truncated || r.droppedLiterals.length > 0;
+      return {
+        status: keptOriginal ? "flagged_original" : r.attempts > 1 ? "retried" : "ok",
+        attempts: r.attempts,
+        restoredByKey: r.restoredByKey,
+        lockedCount: lockUnitsPlaceholders(
+          units.map((u) => ({ key: u.key, text: u.text })),
+        ).allEntries.length,
+        verification: {
+          meaningPreserved: !keptOriginal,
+          droppedFacts: r.droppedLiterals.slice(0, 8),
+          addedFacts: [],
+          alteredTerms: [],
+          reason: r.truncated
+            ? "HF Space truncated output — kept original."
+            : keptOriginal
+              ? `HF 12B dropped protected literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}.`
+              : `Public jialinyyzz/humanizer 12B (${r.usedSectionMode ? "section mode" : "unit mode"}) preserved all protected literals.`,
+        },
+        styleWarnings: [],
+        flagReason: r.truncated
+          ? "Kept original — HF Space output truncated."
+          : keptOriginal
+            ? `Kept original — dropped literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}`
+            : undefined,
+      };
+    };
+
     const worker = async () => {
       while (true) {
         await waitWhilePaused();
-        if (stopRef.current) return;
+        if (stopRef.current || hitQuota) return;
         const idx = nextIdx;
         nextIdx += 1;
         if (idx >= chunks.length) return;
@@ -381,7 +576,20 @@ export function HumanizeWorkspace() {
         let outcome: ChunkApiResponse | null = null;
         let lastErr = "";
 
-        if (engine === "ollama") {
+        if (activeEngine === "hf_space") {
+          try {
+            outcome = await callHfWithSplit(chunk.units);
+          } catch (err) {
+            if (stopRef.current) return;
+            if (err instanceof HfSpaceQuotaError) {
+              hitQuota = true;
+              setHfQuotaPaused(true);
+              errors.push(err.message);
+              return;
+            }
+            lastErr = err instanceof Error ? err.message : "HF Space error.";
+          }
+        } else if (activeEngine === "ollama") {
           try {
             const r = await rewriteChunkWithOllama({
               baseUrl: ollamaUrl,
@@ -425,31 +633,11 @@ export function HumanizeWorkspace() {
           if (byok.compatKey.trim()) reqHeaders["X-Humanize-Compat-Key"] = byok.compatKey.trim();
           if (byok.compatUrl.trim()) reqHeaders["X-Humanize-Compat-Url"] = byok.compatUrl.trim();
           if (byok.compatModel.trim()) reqHeaders["X-Humanize-Compat-Model"] = byok.compatModel.trim();
-          // Retry once at the transport layer if a transient hiccup occurs
-          for (let netTry = 0; netTry < 2; netTry++) {
-            try {
-              const res = await fetch("/api/humanize-chunk", {
-                method: "POST",
-                headers: reqHeaders,
-                signal: controller.signal,
-                body: JSON.stringify({
-                  units: chunk.units,
-                  tone,
-                  mode,
-                  writingSample,
-                  previousContext: chunk.previousContext,
-                }),
-              });
-              const data = (await res.json()) as ChunkApiResponse;
-              if (!res.ok) {
-                throw new Error(data.error || `HTTP ${res.status}`);
-              }
-              outcome = data;
-              break;
-            } catch (err) {
-              if (stopRef.current) return;
-              lastErr = err instanceof Error ? err.message : "Network error.";
-            }
+          try {
+            outcome = await callCloudWithSplit(chunk.units, chunk.previousContext, reqHeaders);
+          } catch (err) {
+            if (stopRef.current) return;
+            lastErr = err instanceof Error ? err.message : "Network error.";
           }
         }
 
@@ -458,7 +646,6 @@ export function HumanizeWorkspace() {
           if (outcome.status === "retried") retried += 1;
           if (outcome.status === "flagged_original") flagged += 1;
         } else {
-          // Keep original text for this chunk instead of aborting the whole document
           const fallbackOutcome: ChunkApiResponse = {
             status: "flagged_original",
             attempts: 1,
@@ -498,7 +685,12 @@ export function HumanizeWorkspace() {
 
     try {
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
-      if (stopRef.current) {
+      if (hitQuota) {
+        setProgress((p) => ({
+          ...p,
+          activeMessage: `Paused after ${completed}/${chunks.length} chunks (ZeroGPU free quota hit). Completed rewrites are kept — paste a free hf_... token, use Local Ollama, or finish remaining via Cloud API.`,
+        }));
+      } else if (stopRef.current) {
         setProgress((p) => ({
           ...p,
           activeMessage: `Stopped after ${completed}/${chunks.length} chunks — completed rewrites are kept for export.`,
@@ -515,6 +707,10 @@ export function HumanizeWorkspace() {
       setIsRunning(false);
     }
   };
+
+  const handleRunHumanize = () => runPipeline();
+  const handleResumeRemaining = (overrideEngine?: ComputeEngine) =>
+    runPipeline({ resume: true, overrideEngine });
 
   const handleSaveEdit = (blockId: string, newText: string) => {
     const nextWarnings = evaluateStyleWarnings(computeStyleMetrics(newText));
@@ -568,6 +764,39 @@ export function HumanizeWorkspace() {
     setError(null);
     setRegeneratingBlockId(blockId);
     try {
+      if (engine === "hf_space") {
+        const r = await rewriteBlockWithHfSpace({
+          text: block.originalText,
+          hfToken,
+          maxAttempts: 2,
+        });
+        const keptOriginal = r.truncated || r.droppedLiterals.length > 0;
+        const updated: ProcessedBlock = {
+          ...block,
+          rewrittenText: keptOriginal ? block.originalText : r.rewrittenText,
+          status: keptOriginal ? "flagged_original" : r.attempts > 1 ? "retried" : "ok",
+          attempts: r.attempts,
+          flagReason: r.truncated
+            ? "Kept original — HF Space truncated output."
+            : keptOriginal
+              ? `Kept original — dropped literal(s): ${r.droppedLiterals.slice(0, 5).join(", ")}`
+              : undefined,
+          verification: {
+            meaningPreserved: !keptOriginal,
+            droppedFacts: r.droppedLiterals.slice(0, 8),
+            addedFacts: [],
+            alteredTerms: [],
+            reason: keptOriginal
+              ? `HF 12B could not preserve all protected literals.`
+              : `Public jialinyyzz/humanizer 12B preserved all protected literals.`,
+            styleWarnings: evaluateStyleWarnings(
+              computeStyleMetrics(keptOriginal ? block.originalText : r.rewrittenText),
+            ),
+          },
+        };
+        setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
+        return;
+      }
       if (engine === "ollama") {
         if (!ollamaModel) {
           throw new Error("Select a local Ollama model first.");
@@ -635,6 +864,9 @@ export function HumanizeWorkspace() {
   };
 
   const flaggedCount = blocks.filter((b) => b.status === "flagged_original").length;
+  const remainingPendingCount = hasCompleted
+    ? blocks.filter((b) => b.status === "pending").length
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -646,6 +878,11 @@ export function HumanizeWorkspace() {
         onModeChange={setMode}
         engine={engine}
         onEngineChange={setEngine}
+        hfToken={hfToken}
+        onHfTokenChange={setHfToken}
+        hfQuotaPaused={hfQuotaPaused}
+        remainingPendingCount={remainingPendingCount}
+        onResumeRemaining={handleResumeRemaining}
         ollamaUrl={ollamaUrl}
         onOllamaUrlChange={setOllamaUrl}
         ollamaModel={ollamaModel}

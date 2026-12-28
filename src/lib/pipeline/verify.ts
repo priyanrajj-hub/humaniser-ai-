@@ -13,6 +13,7 @@ import {
 } from "@/lib/placeholders";
 import { checkTextHygiene } from "@/lib/style/hygiene";
 import {
+  computeBigramOverlap,
   computeStyleMetrics,
   detectTemplateOpeners,
   evaluateStyleWarnings,
@@ -144,6 +145,17 @@ export async function verifyChunkRewrite(params: {
       styleRetryReasons.push(
         `Replace AI-vocab phrase(s): ${vocabHits.slice(0, 4).map((v) => `"${v}"`).join(", ")}.`,
       );
+    }
+    // Push shallow Cloud API drafts to actually restructure prose (HumanizerBench Dec 2026:
+    // ZeroGPT/GPTZero passing docs average 6%-11% bigram overlap, vs ~65% on shallow passes).
+    const combinedOriginal = restoredPairs.map((p) => p.original).join("\n\n");
+    if (metrics.wordCount >= 30 && (params.attempt ?? 1) === 1) {
+      const overlap = computeBigramOverlap(combinedOriginal, combinedRewritten);
+      if (overlap > 0.42) {
+        styleRetryReasons.push(
+          `Rewrite too closely mirrors the source phrasing (${Math.round(overlap * 100)}% bigram overlap). Reorder clauses, swap sentence boundaries, and rephrase naturally to drop overlap below 35% while keeping every fact, term, and placeholder verbatim.`,
+        );
+      }
     }
   }
 

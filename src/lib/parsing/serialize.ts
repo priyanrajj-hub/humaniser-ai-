@@ -68,8 +68,11 @@ export function extractRewriteUnits(blocks: DocBlock[]): RewriteUnit[] {
 
     if (block.type === "table" && block.rows) {
       const startRow = block.hasHeaderRow ? 1 : 0;
-      for (let r = startRow; r < block.rows.length; r++) {
-        for (let c = 0; c < block.rows[r].length; c++) {
+      // Match server UnitSchema bounds (rowIndex <= 500, colIndex <= 60)
+      const maxRow = Math.min(block.rows.length, 501);
+      for (let r = startRow; r < maxRow; r++) {
+        const maxCol = Math.min(block.rows[r].length, 61);
+        for (let c = 0; c < maxCol; c++) {
           const cell = block.rows[r][c];
           if (shouldRewriteTableCell(cell)) {
             units.push({

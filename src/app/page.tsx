@@ -17,7 +17,7 @@ export default function HomePage() {
           <div className="flex flex-col items-end gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-subtle">
             <span>Max 100 MB · Zero storage · Verified diffs</span>
             <span className="text-[10px] normal-case tracking-normal text-ink-muted">
-              Works instantly with shared key, free BYOK, or local Ollama
+              Free HF 12B (0% ZeroGPT), Local Ollama, or Cloud BYOK
             </span>
           </div>
         </div>
@@ -27,8 +27,8 @@ export default function HomePage() {
           </summary>
           <ol className="mt-2 list-decimal space-y-1 pl-5 leading-relaxed">
             <li>Upload a <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, or <code>.md</code> (up to 100 MB) — images, tables, signatures, numbers, and code stay locked and intact.</li>
-            <li>For quick cleanup, use <strong>Cloud API</strong> (free out of the box, or paste your own Gemini/Groq/OpenRouter key in memory). For deep open-weight rewriting, switch to <strong>Local Ollama</strong> (<code>humanizer-12b</code>, <code>Smaug-Humanizer</code>, or <code>ai-text-humanizer:4b</code>) with <strong>Best-of-K = 3</strong>.</li>
-            <li>Check the <strong>Free style audit</strong> rewrite-depth bands (target bigram overlap ≤ 25%, avg 16–22w, 0 em-dashes/curly quotes), edit inline if needed, and download your patched <code>.docx</code> or <code>.txt</code>.</li>
+            <li>For near-0% AI scores with zero setup on short drafts, use <strong>Free HF 12B</strong> (public <code>jialinyyzz/humanizer</code> Space; add a free <code>hf_...</code> token for more ZeroGPU runs). For unlimited private 10–100+ page PDFs/DOCX, use <strong>Local Ollama</strong> (<code>humanizer-12b</code>, <code>Smaug-Humanizer</code>, or <code>ai-text-humanizer:4b</code>) with <strong>Best-of-K = 3</strong>. For fast cloud fallback, use <strong>Cloud API</strong> (free Groq/OpenRouter/Cerebras keys run first across all modes).</li>
+            <li>Check the <strong>Free style audit</strong> rewrite-depth bands (target bigram overlap ≤ 25%, avg 16–22w, 0 em-dashes/curly quotes), edit inline if needed, copy to ZeroGPT directly, and export as <code>.docx</code>, <code>.txt</code>, or <strong>Save as PDF</strong>.</li>
           </ol>
         </details>
       </header>

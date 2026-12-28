@@ -5,7 +5,7 @@ import { FileText, Upload, X } from "lucide-react";
 import { MAX_FILE_BYTES, type ParsedDocument, type RewriteMode, type Tone } from "@/lib/types";
 import type { OllamaModelInfo } from "@/lib/llm/ollama-client";
 
-export type ComputeEngine = "cloud" | "ollama";
+export type ComputeEngine = "hf_space" | "ollama" | "cloud";
 
 export interface ByokConfig {
   geminiKey: string;
@@ -22,6 +22,11 @@ interface UploadPanelProps {
   onModeChange: (mode: RewriteMode) => void;
   engine: ComputeEngine;
   onEngineChange: (engine: ComputeEngine) => void;
+  hfToken: string;
+  onHfTokenChange: (token: string) => void;
+  hfQuotaPaused: boolean;
+  remainingPendingCount: number;
+  onResumeRemaining: (overrideEngine?: ComputeEngine) => void;
   ollamaUrl: string;
   onOllamaUrlChange: (url: string) => void;
   ollamaModel: string;
@@ -114,6 +119,11 @@ export function UploadPanel({
   onModeChange,
   engine,
   onEngineChange,
+  hfToken,
+  onHfTokenChange,
+  hfQuotaPaused,
+  remainingPendingCount,
+  onResumeRemaining,
   ollamaUrl,
   onOllamaUrlChange,
   ollamaModel,
@@ -377,21 +387,21 @@ export function UploadPanel({
           </div>
           <div className="mt-4">
             <span className="block text-xs font-medium text-ink">Engine</span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 type="button"
-                aria-pressed={engine === "cloud"}
+                aria-pressed={engine === "hf_space"}
                 disabled={isRunning}
-                onClick={() => onEngineChange("cloud")}
+                onClick={() => onEngineChange("hf_space")}
                 className={`rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
-                  engine === "cloud"
+                  engine === "hf_space"
                     ? "border-accent bg-accent-soft"
                     : "border-line bg-paper hover:border-line-strong"
                 }`}
               >
-                <span className="block text-xs font-medium text-ink">Cloud API</span>
+                <span className="block text-xs font-medium text-ink">Free HF 12B</span>
                 <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
-                  Gemini / Groq / OpenRouter keys on server.
+                  ZeroGPU 12B humanizer (0% ZeroGPT on Q1 test). No key needed.
                 </span>
               </button>
               <button
@@ -407,10 +417,66 @@ export function UploadPanel({
               >
                 <span className="block text-xs font-medium text-ink">Local Ollama</span>
                 <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
-                  Unlimited, free, local weights (no SynthID-Text).
+                  Unlimited, 100% private, offline weights.
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={engine === "cloud"}
+                disabled={isRunning}
+                onClick={() => onEngineChange("cloud")}
+                className={`rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
+                  engine === "cloud"
+                    ? "border-accent bg-accent-soft"
+                    : "border-line bg-paper hover:border-line-strong"
+                }`}
+              >
+                <span className="block text-xs font-medium text-ink">Cloud API</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
+                  Gemini or BYOK Groq / OpenRouter / Cerebras.
                 </span>
               </button>
             </div>
+            {engine === "hf_space" && (
+              <div className="mt-2 space-y-2 rounded-md border border-line bg-paper p-3 text-xs">
+                <p className="text-[11px] leading-snug text-ink-muted">
+                  Runs directly in your browser against the public{" "}
+                  <a
+                    href="https://huggingface.co/spaces/jialinyyzz/humanizer"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-accent underline underline-offset-2"
+                  >
+                    jialinyyzz/humanizer
+                  </a>{" "}
+                  12B Space (~500 words per call, ~25s each). Free anonymous ZeroGPU allows ~1–2 calls per IP.
+                </p>
+                <div>
+                  <label htmlFor="hf-token" className="block text-[11px] font-medium text-ink">
+                    Optional free Hugging Face token (unlocks higher ZeroGPU quota · memory only)
+                  </label>
+                  <input
+                    id="hf-token"
+                    name="hf-token"
+                    type="password"
+                    autoComplete="new-password"
+                    value={hfToken}
+                    onChange={(e) => onHfTokenChange(e.target.value)}
+                    disabled={isRunning}
+                    placeholder="hf_... (free at huggingface.co/settings/tokens)"
+                    className="mt-1 w-full rounded border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <p className="text-[10px] leading-snug text-ink-subtle">
+                  Privacy notice: per that Space&apos;s policy, it stores anonymized drafts and rewrites (with emails, phones, and links stripped). For private or 10+ page documents, use <strong className="text-ink">Local Ollama</strong>.
+                </p>
+                {parsedDoc && parsedDoc.wordCount > 1000 && !hfToken.trim() && (
+                  <p className="rounded border border-warn-border bg-warn-bg px-2.5 py-1.5 text-[11px] text-warn-ink">
+                    This document has {parsedDoc.wordCount.toLocaleString()} words. Anonymous ZeroGPU covers ~600–1,000 words — add a free <code className="font-mono">hf_...</code> token above or switch to <strong className="text-ink">Local Ollama</strong> for unlimited 0%-AI runs.
+                  </p>
+                )}
+              </div>
+            )}
             {engine === "ollama" && (
               <div className="mt-2 space-y-2 rounded-md border border-line bg-paper p-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
@@ -650,28 +716,43 @@ export function UploadPanel({
           />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-ink-subtle">
-              {engine === "ollama"
-                ? `Local: ${ollamaModel || "detect Ollama models first"}`
-                : mode === "deep_pivot" || mode === "reconstruct"
-                  ? crossFamilyProvider && crossFamilyModel
-                    ? `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${crossFamilyProvider}:${crossFamilyModel}`
-                    : `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → gemini-3.1-flash-lite`
-                  : `Model: ${geminiModel}`}
+              {engine === "hf_space"
+                ? `Hosted: jialinyyzz/humanizer (12B${hfToken.trim() ? ", token set" : ", anon quota"})`
+                : engine === "ollama"
+                  ? `Local: ${ollamaModel || "detect Ollama models first"}`
+                  : mode === "deep_pivot" || mode === "reconstruct"
+                    ? crossFamilyProvider && crossFamilyModel
+                      ? `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → ${crossFamilyProvider}:${crossFamilyModel}`
+                      : `Pipeline: ${geminiModel} → ${mode === "deep_pivot" ? "JA" : "facts"} → gemini-3.1-flash-lite`
+                    : `Model: ${geminiModel}`}
               {engine === "cloud" && !geminiConfigured ? " · GEMINI_API_KEY missing" : ""}
             </span>
-            <button
-              type="button"
-              onClick={onRunHumanize}
-              disabled={
-                !parsedDoc ||
-                isRunning ||
-                isParsing ||
-                (engine === "ollama" && !ollamaModel)
-              }
-              className="rounded-md bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {isRunning ? "Rewriting & verifying..." : "Humanize document"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {remainingPendingCount > 0 && !isRunning && (
+                <button
+                  type="button"
+                  onClick={() => onResumeRemaining(hfQuotaPaused ? "cloud" : undefined)}
+                  className="rounded-md border border-line-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+                >
+                  {hfQuotaPaused
+                    ? `Finish ${remainingPendingCount} left (Cloud API)`
+                    : `Resume ${remainingPendingCount} left`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onRunHumanize}
+                disabled={
+                  !parsedDoc ||
+                  isRunning ||
+                  isParsing ||
+                  (engine === "ollama" && !ollamaModel)
+                }
+                className="rounded-md bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {isRunning ? "Rewriting & verifying..." : "Humanize document"}
+              </button>
+            </div>
           </div>
         </div>
       </div>

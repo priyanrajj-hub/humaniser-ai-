@@ -9,7 +9,11 @@ export interface ChunkOptions {
   contextWords?: number;
 }
 
-export function extractTrailingContext(text: string, maxWords = 55): string {
+export function extractTrailingContext(
+  text: string,
+  maxWords = 55,
+  maxChars = 700,
+): string {
   const cleaned = text.trim();
   if (!cleaned) return "";
   const sentences = cleaned.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) ?? [cleaned];
@@ -26,10 +30,20 @@ export function extractTrailingContext(text: string, maxWords = 55): string {
     if (picked.length >= 2 || words >= maxWords) break;
   }
 
-  const joined = picked.join(" ").trim();
+  let joined = picked.join(" ").trim();
   const tokens = joined.split(/\s+/);
   if (tokens.length > maxWords) {
-    return tokens.slice(tokens.length - maxWords).join(" ");
+    joined = tokens.slice(tokens.length - maxWords).join(" ");
+  }
+  // Enforce hard character cap so long URLs, tables, or unspaced PDF tokens
+  // never exceed /api/humanize-chunk's 1,000-char previousContext schema limit.
+  if (joined.length > maxChars) {
+    const tail = joined.slice(joined.length - maxChars);
+    const spaceIdx = tail.indexOf(" ");
+    joined =
+      spaceIdx >= 0 && spaceIdx < tail.length - 40
+        ? tail.slice(spaceIdx + 1).trim()
+        : tail.trim();
   }
   return joined;
 }

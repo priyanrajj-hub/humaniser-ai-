@@ -72,6 +72,7 @@ export async function POST(req: Request) {
       ...(byok.crossFamilyProvider !== undefined
         ? { crossFamilyProvider: byok.crossFamilyProvider }
         : {}),
+      ...(byok.preferCrossFamilyAlways ? { preferCrossFamilyAlways: true } : {}),
     });
     const updated = await regenerateSingleBlock({
       block: parsed.block as ProcessedBlock,

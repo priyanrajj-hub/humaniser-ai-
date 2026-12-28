@@ -4,6 +4,7 @@ import type { OpenAiCompatProvider } from "./gemini";
 export interface ByokOptions {
   apiKeys?: string[];
   crossFamilyProvider?: OpenAiCompatProvider | null;
+  preferCrossFamilyAlways?: boolean;
   validationError?: string;
 }
 
@@ -76,5 +77,8 @@ export function extractByokOptions(req: Request): ByokOptions {
   return {
     apiKeys: geminiKey ? [geminiKey] : undefined,
     crossFamilyProvider,
+    // When a visitor explicitly supplies a non-Gemini key/endpoint, honor it first
+    // across ALL rewrite modes rather than silently falling back to shared Gemini.
+    preferCrossFamilyAlways: Boolean(crossFamilyProvider),
   };
 }

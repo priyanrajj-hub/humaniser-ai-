@@ -411,6 +411,7 @@ export function createGeminiClient(options?: {
   verifyModel?: string;
   fallbackModels?: string[];
   crossFamilyProvider?: OpenAiCompatProvider | null;
+  preferCrossFamilyAlways?: boolean;
   openaiApiKey?: string;
   openaiModel?: string;
   queue?: RequestQueue;
@@ -440,9 +441,14 @@ export function createGeminiClient(options?: {
   const timeoutMs = options?.timeoutMs ?? 15000;
   const clients = keys.map((apiKey) => new GoogleGenAI({ apiKey }));
 
+  const preferCrossFamilyAlways = Boolean(
+    options?.preferCrossFamilyAlways && crossFamilyProvider,
+  );
+
   return {
-    modelName:
-      keys.length > 0
+    modelName: preferCrossFamilyAlways && crossFamilyProvider
+      ? `${crossFamilyProvider.name}:${crossFamilyProvider.model}`
+      : keys.length > 0
         ? model
         : crossFamilyProvider
           ? `${crossFamilyProvider.name}:${crossFamilyProvider.model}`
@@ -460,7 +466,8 @@ export function createGeminiClient(options?: {
         primaryModel: targetModel,
         fallbackModels: targetFallbacks,
         crossFamilyProvider,
-        preferCrossFamily: preferredModel === DEFAULT_PIVOT_RETURN_MODEL,
+        preferCrossFamily:
+          preferCrossFamilyAlways || preferredModel === DEFAULT_PIVOT_RETURN_MODEL,
         openaiApiKey,
         openaiModel,
         contents: userPrompt,

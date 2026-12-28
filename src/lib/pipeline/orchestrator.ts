@@ -289,7 +289,7 @@ export async function runHumanizePipeline(params: {
     const joinedChunkOutput = chunk.units
       .map((u) => outcome.restoredByKey.get(u.key) ?? u.text)
       .join(" ");
-    prevEnding = extractTrailingContext(joinedChunkOutput, 55);
+    prevEnding = extractTrailingContext(joinedChunkOutput, 55, 700);
 
     params.onEvent?.({
       type: "chunk_done",

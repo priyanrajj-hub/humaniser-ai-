@@ -70,6 +70,7 @@ export async function POST(req: Request) {
       ...(byok.crossFamilyProvider !== undefined
         ? { crossFamilyProvider: byok.crossFamilyProvider }
         : {}),
+      ...(byok.preferCrossFamilyAlways ? { preferCrossFamilyAlways: true } : {}),
     });
   } catch (err) {
     return NextResponse.json(
